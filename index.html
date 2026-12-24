@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>لوحة مؤشرات مستشفى الصالحية الجديدة المركزي</title>
+    <link href="https://googleapis.com" rel="stylesheet">
+    <script src="https://jsdelivr.net"></script>
+    <script src="https://cloudflare.com"></script>
+    <style>
+        :root { --primary: #0f4c81; --secondary: #00a896; --accent: #f39c12; --danger: #e74c3c; --bg: #f4f7fa; --card: #fff; --text: #1e293b; --muted: #64748b; --border: #e2e8f0; }
+        * { box-sizing: border-box; font-family: 'Cairo', sans-serif; }
+        body { margin: 0; background: var(--bg); color: var(--text); }
+        header { background: linear-gradient(135deg, var(--primary), #163a5f); color: #fff; padding: 1.2rem 2rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; }
+        header h1 { margin: 0; font-size: 1.35rem; }
+        header p { margin: 4px 0 0; font-size: 0.85rem; opacity: 0.85; }
+        .btn-upload { background: var(--secondary); color: #fff; padding: 0.6rem 1.2rem; border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 0.9rem; }
+        input[type="file"] { display: none; }
+        .filter-bar { background: var(--card); padding: 1rem 2rem; margin: 1.2rem 2rem; border-radius: 12px; display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: center; border: 1px solid var(--border); }
+        .filter-group { display: flex; flex-direction: column; gap: 5px; min-width: 180px; }
+        .filter-group label { font-size: 0.8rem; font-weight: 700; color: var(--muted); }
+        select { padding: 0.55rem; border-radius: 8px; border: 1px solid var(--border); font-weight: 600; background: #f8fafc; }
+        .status-badge { margin-right: auto; background: #e0f2fe; color: #0369a1; padding: 0.4rem 0.9rem; border-radius: 20px; font-size: 0.82rem; font-weight: 700; }
+        .container { padding: 0 2rem 2rem; }
+        .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+        .kpi-card { background: var(--card); padding: 1.1rem; border-radius: 12px; border: 1px solid var(--border); border-right: 4px solid var(--primary); }
+        .kpi-card.teal { border-right-color: var(--secondary); }
+        .kpi-card.orange { border-right-color: var(--accent); }
+        .kpi-card.red { border-right-color: var(--danger); }
+        .kpi-title { font-size: 0.82rem; color: var(--muted); font-weight: 700; }
+        .kpi-value { font-size: 1.6rem; font-weight: 800; margin: 4px 0; }
+        .kpi-sub { font-size: 0.75rem; color: var(--muted); }
+        .charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 1.2rem; margin-bottom: 1.5rem; }
+        .chart-card, .table-card { background: var(--card); padding: 1.2rem; border-radius: 12px; border: 1px solid var(--border); }
+        .chart-card h3, .table-card h3 { margin: 0 0 1rem; font-size: 1rem; color: var(--primary); }
+        .chart-wrapper { position: relative; height: 270px; width: 100%; }
+        .table-card { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.85rem; text-align: center; }
+        th { background: #f1f5f9; color: var(--primary); padding: 0.7rem; border-bottom: 2px solid var(--border); }
+        td { padding: 0.65rem; border-bottom: 1px solid var(--border); }
+    </style>
+</head>
+<body>
+<header>
+    <div>
+        <h1>مستشفى الصالحية الجديدة المركزي</h1>
+        <p>لوحة متابعة الأداء الطبي والإحصائي (تحليل شهري، نصف سنوي H1/H2، وسنوي مدمج)</p>
+    </div>
+    <div>
+        <label for="fileInput" class="btn-upload">📁 رفع ملف بيانات جديد (Excel / CSV)</label>
+        <input type="file" id="fileInput" accept=".csv, .xlsx, .xls">
+    </div>
+</header>
+<div class="filter-bar">
+    <div class="filter-group"><label>السنة</label><select id="yearFilter" onchange="updateDashboard()"><option value="ALL">جميع السنوات (مدمج)</option></select></div>
+    <div class="filter-group"><label>وضع العرض والفترة</label>
+        <select id="periodMode" onchange="updateDashboard()">
+            <option value="ALL">الإجمالي السنوي الكامل (H1 + H2)</option>
+            <option value="H1">النصف الأول فقط (H1: يناير - يونيو)</option>
+            <option value="H2">النصف الثاني فقط (H2: يوليو - ديسمبر)</option>
+            <option value="COMPARE_HALVES">مقارنة النصفين معاً (H1 مقابل H2)</option>
+        </select>
+    </div>
+    <div class="status-badge" id="dbStatus">قاعدة البيانات: 24 شهر (2025 - 2026)</div>
+</div>
+<div class="container">
+    <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-title">إجمالي مترددي العيادات الخارجية</div><div class="kpi-value" id="kpiOutpatient">0</div><div class="kpi-sub">مجاني + اقتصادي</div></div>
+        <div class="kpi-card teal"><div class="kpi-title">إجمالي مرضى الاستقبال والطوارئ</div><div class="kpi-value" id="kpiER">0</div><div class="kpi-sub">حالات الاستقبال المسجلة</div></div>
+        <div class="kpi-card orange"><div class="kpi-title">جملة العمليات (داخلي وخارجي)</div><div class="kpi-value" id="kpiSurgeries">0</div><div class="kpi-sub">تشمل الطوارئ والعيادات</div></div>
+        <div class="kpi-card teal"><div class="kpi-title">جلسات الغسيل الكلوي</div><div class="kpi-value" id="kpiDialysis">0</div><div class="kpi-sub">إجمالي الجلسات المنفذة</div></div>
+        <div class="kpi-card"><div class="kpi-title">إجمالي المواليد الأحياء</div><div class="kpi-value" id="kpiBirths">0</div><div class="kpi-sub" id="kpiBirthsSub">طبيعي + قيصري</div></div>
+        <div class="kpi-card red"><div class="kpi-title">متوسط إشغال العناية المركزة</div><div class="kpi-value" id="kpiICUOcc">0%</div><div class="kpi-sub">متوسط الفترة (Average)</div></div>
+        <div class="kpi-card orange"><div class="kpi-title">متوسط إشغال المبتسرين</div><div class="kpi-value" id="kpiNICUOcc">0%</div><div class="kpi-sub">متوسط الفترة (Average)</div></div>
+        <div class="kpi-card"><div class="kpi-title">متوسط مدة الإقامة</div><div class="kpi-value" id="kpiLOS">0 يوم</div><div class="kpi-sub">متوسط القسم الداخلي</div></div>
+    </div>
+    <div class="charts-grid">
+        <div class="chart-card"><h3>تطور تردد العيادات الخارجية والاستقبال</h3><div class="chart-wrapper"><canvas id="chartVisits"></canvas></div></div>
+        <div class="chart-card"><h3>مقارنة العمليات الجراحية وجلسات الغسيل الكلوي</h3><div class="chart-wrapper"><canvas id="chartOps"></canvas></div></div>
+        <div class="chart-card"><h3>مقارنة نسب الإشغال (العناية vs المبتسرين vs الأسرة %)</h3><div class="chart-wrapper"><canvas id="chartOccupancy"></canvas></div></div>
+        <div class="chart-card"><h3>الولادات (طبيعي مقابل قيصري)</h3><div class="chart-wrapper"><canvas id="chartBirths"></canvas></div></div>
+    </div>
+    <div class="table-card">
+        <h3>ملخص المقارنة الديناميكي (مجموع الأعداد + متوسط النسب)</h3>
+        <table><thead><tr><th>الفترة / السنة</th><th>العيادات الخارجية</th><th>مرضى الاستقبال</th><th>جملة العمليات</th><th>جلسات الغسيل</th><th>المواليد الأحياء</th><th>متوسط إشغال العناية</th><th>متوسط إشغال المبتسرين</th><th>متوسط مدة الإقامة</th></tr></thead><tbody id="summaryTableBody"></tbody></table>
+    </div>
+</div>
+<script>
+const MONTH_MAP = {'يناير':[1,'H1'],'فبراير':[2,'H1'],'مارس':[3,'H1'],'ابريل':[4,'H1'],'أبريل':[4,'H1'],'مايو':[5,'H1'],'يونيو':[6,'H1'],'يوليو':[7,'H2'],'اغسطس':[8,'H2'],'أغسطس':[8,'H2'],'سبتمبر':[9,'H2'],'اكتوبر':[10,'H2'],'أكتوبر':[10,'H2'],'نوفمبر':[11,'H2'],'ديسمبر':[12,'H2']};
+
+let masterDB = [
+{year:2025,month:'يناير',mNum:1,half:'H1',outp:11844,er:1600,surg:251,dial:771,natB:16,cesB:16,liveB:32,icuOcc:0.79,nicuOcc:0.70,bedOcc:0.28,los:4.6},
+{year:2025,month:'فبراير',mNum:2,half:'H1',outp:12545,er:1455,surg:304,dial:586,natB:12,cesB:7,liveB:18,icuOcc:1.00,nicuOcc:0.80,bedOcc:0.23,los:4.0},
+{year:2025,month:'مارس',mNum:3,half:'H1',outp:10245,er:1448,surg:121,dial:713,natB:5,cesB:6,liveB:11,icuOcc:0.71,nicuOcc:0.62,bedOcc:0.12,los:2.5},
+{year:2025,month:'ابريل',mNum:4,half:'H1',outp:12242,er:2010,surg:237,dial:696,natB:5,cesB:11,liveB:16,icuOcc:0.97,nicuOcc:0.72,bedOcc:0.10,los:2.7},
+{year:2025,month:'مايو',mNum:5,half:'H1',outp:13708,er:2037,surg:212,dial:765,natB:9,cesB:13,liveB:22,icuOcc:0.81,nicuOcc:0.79,bedOcc:0.08,los:1.5},
+{year:2025,month:'يونيو',mNum:6,half:'H1',outp:14018,er:2175,surg:179,dial:770,natB:10,cesB:11,liveB:20,icuOcc:0.83,nicuOcc:0.61,bedOcc:0.08,los:1.3},
+{year:2025,month:'يوليو',mNum:7,half:'H2',outp:14697,er:2056,surg:275,dial:727,natB:7,cesB:20,liveB:27,icuOcc:0.94,nicuOcc:0.71,bedOcc:0.10,los:1.7},
+{year:2025,month:'اغسطس',mNum:8,half:'H2',outp:15036,er:2178,surg:554,dial:844,natB:11,cesB:18,liveB:29,icuOcc:1.09,nicuOcc:0.73,bedOcc:0.13,los:1.8},
+{year:2025,month:'سبتمبر',mNum:9,half:'H2',outp:16945,er:1885,surg:836,dial:604,natB:10,cesB:13,liveB:23,icuOcc:0.90,nicuOcc:0.60,bedOcc:0.14,los:1.7},
+{year:2025,month:'اكتوبر',mNum:10,half:'H2',outp:15327,er:1947,surg:938,dial:929,natB:18,cesB:20,liveB:38,icuOcc:0.86,nicuOcc:0.72,bedOcc:0.19,los:2.7},
+{year:2025,month:'نوفمبر',mNum:11,half:'H2',outp:21783,er:2782,surg:790,dial:682,natB:17,cesB:10,liveB:27,icuOcc:0.96,nicuOcc:0.73,bedOcc:0.17,los:2.7},
+{year:2025,month:'ديسمبر',mNum:12,half:'H2',outp:14929,er:1953,surg:816,dial:862,natB:8,cesB:13,liveB:21,icuOcc:1.00,nicuOcc:0.83,bedOcc:0.21,los:2.7},
+{year:2026,month:'يناير',mNum:1,half:'H1',outp:12914,er:1976,surg:854,dial:853,natB:9,cesB:26,liveB:35,icuOcc:1.00,nicuOcc:0.73,bedOcc:0.16,los:2.7},
+{year:2026,month:'فبراير',mNum:2,half:'H1',outp:12339,er:1875,surg:687,dial:775,natB:14,cesB:12,liveB:26,icuOcc:1.00,nicuOcc:0.75,bedOcc:0.20,los:2.7},
+{year:2026,month:'مارس',mNum:3,half:'H1',outp:12342,er:1914,surg:909,dial:862,natB:16,cesB:15,liveB:31,icuOcc:1.00,nicuOcc:0.75,bedOcc:0.20,los:null},
+{year:2026,month:'ابريل',mNum:4,half:'H1',outp:14848,er:2154,surg:835,dial:799,natB:5,cesB:19,liveB:21,icuOcc:0.82,nicuOcc:0.86,bedOcc:0.20,los:2.7},
+{year:2026,month:'مايو',mNum:5,half:'H1',outp:11749,er:2274,surg:865,dial:799,natB:6,cesB:11,liveB:17,icuOcc:0.96,nicuOcc:0.58,bedOcc:0.11,los:null},
+{year:2026,month:'يونيو',mNum:6,half:'H1',outp:14871,er:2022,surg:841,dial:808,natB:14,cesB:17,liveB:30,icuOcc:0.94,nicuOcc:0.90,bedOcc:0.17,los:null},
+{year:2026,month:'يوليو',mNum:7,half:'H2',outp:15911,er:2236,surg:753,dial:802,natB:15,cesB:16,liveB:31,icuOcc:1.00,nicuOcc:0.93,bedOcc:0.16,los:null},
+{year:2026,month:'اغسطس',mNum:8,half:'H2',outp:16535,er:2114,surg:523,dial:813,natB:15,cesB:16,liveB:31,icuOcc:1.00,nicuOcc:0.79,bedOcc:0.17,los:null},
+{year:2026,month:'سبتمبر',mNum:9,half:'H2',outp:14552,er:1966,surg:588,dial:844,natB:11,cesB:19,liveB:30,icuOcc:1.00,nicuOcc:0.61,bedOcc:0.11,los:null},
+{year:2026,month:'اكتوبر',mNum:10,half:'H2',outp:17263,er:2100,surg:612,dial:716,natB:6,cesB:14,liveB:20,icuOcc:1.00,nicuOcc:0.54,bedOcc:null,los:null},
+{year:2026,month:'نوفمبر',mNum:11,half:'H2',outp:18198,er:2116,surg:709,dial:815,natB:8,cesB:12,liveB:20,icuOcc:0.10,nicuOcc:0.69,bedOcc:0.18,los:null},
+{year:2026,month:'ديسمبر',mNum:12,half:'H2',outp:null,er:null,surg:null,dial:null,natB:null,cesB:null,liveB:null,icuOcc:null,nicuOcc:null,bedOcc:null,los:null}
+];
+
+let charts = {};
+function cleanNum(v) {
+    if (v === null || v === undefined || v === '' || v === '-') return null;
+    let s = String(v).trim();
+    if (s.includes('+') && s.includes(':')) s = s.split('+')[0];
+    let n = parseFloat(s.replace(',', '.'));
+    return isNaN(n) ? null : n;
+}
+
+document.getElementById('fileInput').addEventListener('change', function(e) {
+    const file = e.target.files[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(evt) {
+        const wb = XLSX.read(new Uint8Array(evt.target.result), { type: 'array' });
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+        let yDet = null, recs = [];
+        const isMaster = rows[0] && rows[0].includes('نصف_السنة');
+        if (isMaster) {
+            const h = rows[0], idx = n => h.indexOf(n);
+            for (let i = 1; i < rows.length; i++) {
+                const r = rows[i], y = parseInt(r[idx('السنة')]), m = String(r[idx('الشهر')]).trim();
+                if (y && MONTH_MAP[m]) recs.push({year:y,month:m,mNum:MONTH_MAP[m][0],half:MONTH_MAP[m][1],outp:cleanNum(r[idx('العيادات_الإجمالى')]),er:cleanNum(r[idx('الإستقبال_مرضى')]),surg:cleanNum(r[idx('جملة_العمليات_داخلى_وخارجى')]),dial:cleanNum(r[idx('الغسيل_إجمالى_جلسات')]),natB:cleanNum(r[idx('ولادة_طبيعية')]),cesB:cleanNum(r[idx('ولادة_قيصرية')]),liveB:cleanNum(r[idx('مواليد_أحياء')]),icuOcc:cleanNum(r[idx('نسبة_إشغال_العناية')]),nicuOcc:cleanNum(r[idx('نسبة_إشغال_المبتسرين')]),bedOcc:cleanNum(r[idx('نسبة_شغل_الأسرة')]),los:cleanNum(r[idx('متوسط_مدة_الإقامة')])});
+            }
+        } else {
+            for (let i = 0; i < rows.length; i++) {
+                const ym = rows[i].join(' ').match(/(20\d{2})\/\d{1,2}\/\d{1,2}/);
+                if (ym) { yDet = parseInt(ym[1]); continue; }
+                const m = String(rows[i][0]).trim();
+                if (MONTH_MAP[m] && yDet) {
+                    const r = rows[i];
+                    recs.push({year:yDet,month:m,mNum:MONTH_MAP[m][0],half:MONTH_MAP[m][1],outp:cleanNum(r[28]),er:cleanNum(r[30]),surg:cleanNum(r[44]),dial:cleanNum(r[20]),natB:cleanNum(r[45]),cesB:cleanNum(r[46]),liveB:cleanNum(r[47]),icuOcc:cleanNum(r[24]),nicuOcc:cleanNum(r[25]),bedOcc:cleanNum(r[50]),los:cleanNum(r[75])});
+                }
+            }
+        }
+        if (!recs.length) return alert('⚠️ لم يتم التعرف على بيانات أشهر صالحة.');
+        recs.forEach(rec => {
+            const idx = masterDB.findIndex(x => x.year === rec.year && x.mNum === rec.mNum);
+            idx > -1 ? masterDB[idx] = rec : masterDB.push(rec);
+        });
+        masterDB.sort((a,b) => (a.year - b.year) || (a.mNum - b.mNum));
+        populateYearFilter(); updateDashboard();
+        alert(`✅ تم دمج وتحديث ${recs.length} سجل بنجاح!`);
+    };
+    reader.readAsArrayBuffer(file);
+});
+
+function populateYearFilter() {
+    const sel = document.getElementById('yearFilter'), cur = sel.value;
+    const yrs = [...new Set(masterDB.map(d => d.year))].sort();
+    sel.innerHTML = '<option value="ALL">جميع السنوات (مدمج)</option>' + yrs.map(y => `<option value="${y}">سنة ${y}</option>`).join('');
+    if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+    document.getElementById('dbStatus').textContent = `قاعدة البيانات: ${masterDB.length} شهر (${yrs.join(' - ')})`;
+}
+
+const sumF = (arr, k) => arr.reduce((a, b) => a + (b[k] || 0), 0);
+const avgF = (arr, k) => { const v = arr.map(x => x[k]).filter(x => x !== null && !isNaN(x)); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; };
+
+function updateDashboard() {
+    const sy = document.getElementById('yearFilter').value, mode = document.getElementById('periodMode').value;
+    const flt = masterDB.filter(d => (sy === 'ALL' || d.year === +sy) && (mode === 'ALL' || mode === 'COMPARE_HALVES' || d.half === mode));
+    document.getElementById('kpiOutpatient').textContent = Math.round(sumF(flt, 'outp')).toLocaleString('en-US');
+    document.getElementById('kpiER').textContent = Math.round(sumF(flt, 'er')).toLocaleString('en-US');
+    document.getElementById('kpiSurgeries').textContent = Math.round(sumF(flt, 'surg')).toLocaleString('en-US');
+    document.getElementById('kpiDialysis').textContent = Math.round(sumF(flt, 'dial')).toLocaleString('en-US');
+    document.getElementById('kpiBirths').textContent = Math.round(sumF(flt, 'liveB')).toLocaleString('en-US');
+    document.getElementById('kpiBirthsSub').textContent = `طبيعي: ${Math.round(sumF(flt,'natB'))} | قيصري: ${Math.round(sumF(flt,'cesB'))}`;
+    document.getElementById('kpiICUOcc').textContent = (avgF(flt, 'icuOcc') * 100).toFixed(1) + '%';
+    document.getElementById('kpiNICUOcc').textContent = (avgF(flt, 'nicuOcc') * 100).toFixed(1) + '%';
+    document.getElementById('kpiLOS').textContent = avgF(flt, 'los').toFixed(1) + ' يوم';
+
+    let grps = [];
+    const yrs = sy === 'ALL' ? [...new Set(masterDB.map(d => d.year))].sort() : [+sy];
+    if (mode === 'COMPARE_HALVES') yrs.forEach(y => ['H1','H2'].forEach(h => grps.push({label:`${y} - ${h}`, data:masterDB.filter(d=>d.year===y&&d.half===h)})));
+    else if (sy === 'ALL' && mode === 'ALL') yrs.forEach(y => grps.push({label:`إجمالي ${y}`, data:masterDB.filter(d=>d.year===y)}));
+    else flt.forEach(d => grps.push({label:`${d.month} ${d.year}`, data:[d]}));
+
+    const mkChart = (id, type, ds, pct=false) => {
+        if (charts[id]) charts[id].destroy();
+        charts[id] = new Chart(document.getElementById(id), { type, data:{labels:grps.map(g=>g.label), datasets:ds}, options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true,ticks:{callback:v=>pct?v+'%':v.toLocaleString('en-US')}}}} });
+    };
+    mkChart('chartVisits','bar',[{label:'العيادات الخارجية',data:grps.map(g=>sumF(g.data,'outp')),backgroundColor:'#0f4c81'},{label:'الاستقبال',data:grps.map(g=>sumF(g.data,'er')),backgroundColor:'#00a896'}]);
+    mkChart('chartOps','bar',[{label:'العمليات',data:grps.map(g=>sumF(g.data,'surg')),backgroundColor:'#f39c12'},{label:'الغسيل الكلوي',data:grps.map(g=>sumF(g.data,'dial')),backgroundColor:'#3b82f6'}]);
+    mkChart('chartOccupancy','line',[{label:'العناية %',data:grps.map(g=>+(avgF(g.data,'icuOcc')*100).toFixed(1)),borderColor:'#e74c3c'},{label:'المبتسرين %',data:grps.map(g=>+(avgF(g.data,'nicuOcc')*100).toFixed(1)),borderColor:'#00a896'},{label:'الأسرة %',data:grps.map(g=>+(avgF(g.data,'bedOcc')*100).toFixed(1)),borderColor:'#6366f1'}],true);
+    mkChart('chartBirths','bar',[{label:'طبيعي',data:grps.map(g=>sumF(g.data,'natB')),backgroundColor:'#10b981'},{label:'قيصري',data:grps.map(g=>sumF(g.data,'cesB')),backgroundColor:'#8b5cf6'}]);
+
+    const tb = document.getElementById('summaryTableBody'); tb.innerHTML = '';
+    yrs.forEach(y => [
+        {n:`${y} - النصف الأول (H1)`,r:masterDB.filter(d=>d.year===y&&d.half==='H1'),b:0},
+        {n:`${y} - النصف الثاني (H2)`,r:masterDB.filter(d=>d.year===y&&d.half==='H2'),b:0},
+        {n:`الإجمالي السنوي (${y})`,r:masterDB.filter(d=>d.year===y),b:1}
+    ].forEach(p => {
+        tb.innerHTML += `<tr style="${p.b?'background:#eff6ff;font-weight:800;color:#0f4c81':''}"><td>${p.n}</td><td>${Math.round(sumF(p.r,'outp')).toLocaleString('en-US')}</td><td>${Math.round(sumF(p.r,'er')).toLocaleString('en-US')}</td><td>${Math.round(sumF(p.r,'surg')).toLocaleString('en-US')}</td><td>${Math.round(sumF(p.r,'dial')).toLocaleString('en-US')}</td><td>${Math.round(sumF(p.r,'liveB')).toLocaleString('en-US')}</td><td>${(avgF(p.r,'icuOcc')*100).toFixed(1)}%</td><td>${(avgF(p.r,'nicuOcc')*100).toFixed(1)}%</td><td>${avgF(p.r,'los').toFixed(1)} يوم</td></tr>`;
+    }));
+}
+populateYearFilter(); updateDashboard();
+</script>
+</body>
+</html>
