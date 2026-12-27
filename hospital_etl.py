@@ -39,23 +39,24 @@ st.set_page_config(
 
 # أداة اختيار المظهر (داكن / فاتح / مخصص) في أعلى الصفحة
 with st.expander("🎨 تخصيص المظهر والألوان (نهاري / ليلي / مخصص)", expanded=False):
-    th_c1, th_c2, th_c3 = st.columns(3)
+    th_c1, th_c2, th_c3, th_c4 = st.columns(4)
     theme_mode = th_c1.radio("اختر وضع العرض:", ["نهاري (Light)", "ليلي (Dark)", "مخصص (Custom)"], horizontal=True)
     if theme_mode == "مخصص (Custom)":
         bg_color = th_c2.color_picker("لون الخلفية", "#f8fafc")
-        primary_color = th_c3.color_picker("اللون الأساسي للأزرار والتبويبات", "#0f4c81")
-        text_color = "#0f172a"
-        card_bg = "#ffffff"
+        primary_color = th_c3.color_picker("اللون الأساسي", "#0f4c81")
+        text_color = th_c4.color_picker("لون النصوص والأرقام", "#000000")
+        card_bg = "#ffffff" if text_color.lower() in ["#000000", "#0f172a", "#111111"] else "#1e293b"
     elif theme_mode == "ليلي (Dark)":
-        bg_color = "#0e1117"
-        primary_color = "#3b82f6"
-        text_color = "#f8fafc"
-        card_bg = "#1e293b"
+        bg_color = "#0b0f19"       # خلفية ليلية داكنة جداً
+        primary_color = "#3b82f6"  # أزرق ساطع للأزرار والتبويبات
+        text_color = "#ffffff"     # نصوص وأرقام بيضاء ناصعة وواضحة
+        card_bg = "#161e2e"        # بطاقات كحلية داكنة تبرز فوقها الأرقام البيضاء
     else:  # نهاري (Light)
-        bg_color = "#f8fafc"       # خلفية الصفحة فاتحة مريحة
-        primary_color = "#0f4c81"  # لون العناوين والأزرار كحلي غامق
-        text_color = "#000000"     # لون النصوص والأرقام أسود واضح تماماً
-        card_bg = "#ffffff"        # خلفية البطاقات والجدول بيضاء نقية
+        bg_color = "#f8fafc"       # خلفية نهارية فاتحة ومريحة
+        primary_color = "#0f4c81"  # كحلي غامق للأزرار والتبويبات
+        text_color = "#000000"     # نصوص وأرقام سوداء داكنة 100%
+        card_bg = "#ffffff"        # بطاقات بيضاء نقية
+
 
 st.markdown(f"""
 <style>
