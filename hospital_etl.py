@@ -15,38 +15,90 @@ st.set_page_config(
     page_title="لوحة مؤشرات مستشفى الصالحية الجديدة المركزي",
     page_icon="🏥",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="auto"
+)
+st.set_page_config(
+    page_title="لوحة مؤشرات مستشفى الصالحية الجديدة المركزي",
+    page_icon="🏥",
+    layout="wide",
+    initial_sidebar_state="auto"
 )
 
 st.markdown("""
 <style>
     @import url('https://googleapis.com');
+    
     html, body, [class*="css"] {
         font-family: 'Cairo', sans-serif;
         direction: rtl;
         text-align: right;
     }
+
+    /* منع تكسير الكلمات العربية عمودياً في الشاشات الصغيرة */
+    section[data-testid="stSidebar"] {
+        min-width: 280px !important;
+        max-width: 340px !important;
+    }
+    section[data-testid="stSidebar"] * {
+        word-break: keep-all !important;
+        overflow-wrap: break-word !important;
+        white-space: normal !important;
+    }
+
+    /* تنسيق التبويبات لتكون قابلة للتمرير الأفقي بسلاسة على الموبايل */
     .stTabs [data-baseweb="tab-list"] {
-        gap: 8px;
-        flex-wrap: wrap;
+        gap: 6px;
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        padding-bottom: 6px;
+        -webkit-overflow-scrolling: touch;
     }
     .stTabs [data-baseweb="tab"] {
         background-color: #f1f5f9;
-        border-radius: 8px 8px 0 0;
-        padding: 8px 16px;
+        color: #1e293b !important;
+        border-radius: 8px;
+        padding: 8px 14px;
         font-weight: 700;
+        white-space: nowrap !important;
+        flex-shrink: 0 !important;
     }
     .stTabs [aria-selected="true"] {
         background-color: #0f4c81 !important;
         color: white !important;
     }
+
+    /* تنسيق بطاقات الأرقام لتتكيف مع حجم الشاشة */
     div[data-testid="metric-container"] {
         background-color: #ffffff;
+        color: #0f172a !important;
         border: 1px solid #e2e8f0;
         border-right: 5px solid #0f4c81;
         padding: 12px 16px;
         border-radius: 10px;
         box-shadow: 0 2px 6px rgba(0,0,0,0.04);
+    }
+    div[data-testid="metric-container"] label,
+    div[data-testid="metric-container"] [data-testid="stMetricValue"] {
+        color: #0f172a !important;
+    }
+
+    /* تحسين العرض على شاشات الهواتف (أقل من 768 بكسل) */
+    @media (max-width: 768px) {
+        .block-container {
+            padding-top: 2rem !important;
+            padding-left: 0.8rem !important;
+            padding-right: 0.8rem !important;
+        }
+        h1 {
+            font-size: 1.35rem !important;
+        }
+        h2, h3 {
+            font-size: 1.15rem !important;
+        }
+        section[data-testid="stSidebar"] {
+            width: 85vw !important;
+            min-width: 85vw !important;
+        }
     }
 </style>
 """, unsafe_allow_html=True)
@@ -85,21 +137,38 @@ def fmt_int(val):
 def fmt_flt(val, dec=1):
     return f"{float(val):,.{dec}f}" if pd.notna(val) else "0.0"
 
+def prepare_combined_pdf_row(df_subset):
+    """تجميع أكثر من فترة محددة (شهرين أو أكثر) مع التمييز الدقيق بين الجمع والمتوسط"""
+    sum_cols = [
+        "ولادة_طبيعية", "ولادة_قيصرية", "مواليد_أحياء", "مواليد_موتى",
+        "الغسيل_إجمالى_جلسات", "الغسيل_إجمالى_مرضى",
+        "العمليات_جملة_الداخلى", "عمليات_صغرى_بالعيادات", "عمليات_الطوارئ_والإستقبال", "جملة_العمليات_داخلى_وخارجى",
+        "العيادات_مجانى", "العيادات_إقتصادى", "العيادات_الإجمالى",
+        "المعمل_حالات", "الأشعة_العادية_حالات", "موجات_صوتية_حالات", "أشعة_مقطعية_حالات",
+        "العناية_خروج_أحياء", "العناية_خروج_وفاة", "العناية_أيام_العلاج",
+        "المبتسرين_خروج_أحياء", "المبتسرين_خروج_وفاة", "المبتسرين_أيام_العلاج",
+        "الداخلى_خروج", "الداخلى_وفيات", "الداخلى_أيام_العلاج"
+    ]
+    mean_cols = [
+        "الغسيل_إجمالى_ماكينات",
+        "العناية_عدد_الأسرة", "نسبة_إشغال_العناية",
+        "المبتسرين_عدد_الحضانات", "نسبة_إشغال_المبتسرين",
+        "الأسرة_الإجمالى", "نسبة_شغل_الأسرة", "متوسط_مدة_الإقامة"
+    ]
+    combined = {}
+    for c in sum_cols:
+        combined[c] = df_subset[c].sum() if c in df_subset.columns else 0
+    for c in mean_cols:
+        combined[c] = df_subset[c].mean() if c in df_subset.columns else 0
+    return pd.Series(combined)
+
 def generate_custom_pdf(df_period_row, period_label, selected_sections):
-    """توليد تقرير PDF مخصص يطبع الفترة المختارة والأقسام المحددة فقط بكل تفاصيلها"""
+    """توليد تقرير PDF مخصص يطبع الفترة أو الفترات المختارة والأقسام المحددة فقط"""
     pdf = FPDF(orientation="P", unit="mm", format="A4")
     pdf.add_page()
     
     font_loaded = False
-    local_font = "Cairo-Regular.ttf"
-    if not os.path.exists(local_font):
-        try:
-            url = "https://github.com"
-            urllib.request.urlretrieve(url, local_font)
-        except Exception:
-            pass
-
-    for f_path in [local_font, "arial.ttf", "ARIAL.TTF", "C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]:
+    for f_path in ["arial.ttf", "ARIAL.TTF", "C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]:
         if os.path.exists(f_path):
             try:
                 pdf.add_font("ArabicFont", "", f_path)
@@ -112,13 +181,14 @@ def generate_custom_pdf(df_period_row, period_label, selected_sections):
     if not font_loaded:
         pdf.set_font("Helvetica", size=12)
 
+
     pdf.set_fill_color(15, 76, 129)
     pdf.set_text_color(255, 255, 255)
     pdf.cell(0, 14, ar("تقرير مؤشرات الأداء - مستشفى الصالحية الجديدة المركزي"), ln=True, align="C", fill=True)
     pdf.ln(3)
 
     pdf.set_text_color(30, 41, 59)
-    pdf.cell(0, 9, ar(f"الفترة المحددة للتقرير: {period_label}"), ln=True, align="R")
+    pdf.multi_cell(0, 8, ar(f"الفترات المجمعة في التقرير: {period_label}"), align="R")
     pdf.ln(3)
 
     r = df_period_row
@@ -135,7 +205,7 @@ def generate_custom_pdf(df_period_row, period_label, selected_sections):
         ],
         "2. الغسيل الكلوي": [
             ("إجمالي جلسات الغسيل", fmt_int(r['الغسيل_إجمالى_جلسات'])),
-            ("متوسط عدد المرضى", fmt_flt(r['الغسيل_إجمالى_مرضى'], 0)),
+            ("إجمالي / متوسط المرضى", fmt_flt(r['الغسيل_إجمالى_مرضى'], 0)),
             ("عدد الماكينات العاملة", fmt_flt(r['الغسيل_إجمالى_ماكينات'], 0))
         ],
         "3. العمليات الجراحية": [
@@ -160,21 +230,21 @@ def generate_custom_pdf(df_period_row, period_label, selected_sections):
             ("خروج أحياء (عناية)", fmt_int(r['العناية_خروج_أحياء'])),
             ("خروج وفاة (عناية)", fmt_int(r['العناية_خروج_وفاة'])),
             ("أيام العلاج (عناية)", fmt_int(r['العناية_أيام_العلاج'])),
-            ("نسبة إشغال العناية", f"{fmt_flt(r['نسبة_إشغال_العناية'] * 100, 1)}%")
+            ("متوسط نسبة إشغال العناية", f"{fmt_flt(r['نسبة_إشغال_العناية'] * 100, 1)}%")
         ],
         "7. الحضانة (المبتسرين)": [
             ("عدد الحضانات", fmt_flt(r['المبتسرين_عدد_الحضانات'], 0)),
             ("خروج أحياء (حضانة)", fmt_int(r['المبتسرين_خروج_أحياء'])),
             ("خروج وفاة (حضانة)", fmt_int(r['المبتسرين_خروج_وفاة'])),
             ("أيام العلاج (حضانة)", fmt_int(r['المبتسرين_أيام_العلاج'])),
-            ("نسبة إشغال الحضانة", f"{fmt_flt(r['نسبة_إشغال_المبتسرين'] * 100, 1)}%")
+            ("متوسط نسبة إشغال الحضانة", f"{fmt_flt(r['نسبة_إشغال_المبتسرين'] * 100, 1)}%")
         ],
         "8. القسم الداخلي": [
             ("إجمالي الأسرة الفعالة", fmt_flt(r['الأسرة_الإجمالى'], 0)),
             ("حالات الخروج (داخلي)", fmt_int(r['الداخلى_خروج'])),
             ("الوفيات (داخلي)", fmt_int(r['الداخلى_وفيات'])),
             ("أيام العلاج (داخلي)", fmt_int(r['الداخلى_أيام_العلاج'])),
-            ("نسبة شغل الأسرة", f"{fmt_flt(r['نسبة_شغل_الأسرة'] * 100, 1)}%"),
+            ("متوسط نسبة شغل الأسرة", f"{fmt_flt(r['نسبة_شغل_الأسرة'] * 100, 1)}%"),
             ("متوسط مدة الإقامة", f"{fmt_flt(r['متوسط_مدة_الإقامة'], 1)} يوم")
         ]
     }
@@ -193,6 +263,7 @@ def generate_custom_pdf(df_period_row, period_label, selected_sections):
             pdf.ln(3)
 
     return bytes(pdf.output())
+
 # 4. دالة التحقق من وجود ملف data.xlsx وقراءته
 def load_and_validate_data():
     if not os.path.exists(DATA_FILE):
@@ -226,7 +297,6 @@ if error_msg is not None:
         st.success("✅ تم حفظ ملف data.xlsx بنجاح! جاري إعادة تحميل اللوحة...")
         st.rerun()
     st.stop()
-
 # 6. القائمة الجانبية (Sidebar) والفلاتر الذكية
 with st.sidebar:
     st.header("⚙️ لوحة التحكم والفلاتر")
@@ -249,11 +319,12 @@ with st.sidebar:
 
     st.divider()
     st.subheader("🛏️ إعدادات السعة السريرية (اختياري)")
-    st.caption("تُستخدم لحساب نسبة الإشغال إذا كانت خانة الأسرة فارغة في الشيت:")
+    st.caption("تُستخدم عند إضافة سنة جديدة أو حساب الإشغال:")
     default_icu_beds = st.number_input("عدد أسرة العناية المركزة", min_value=1, value=7)
     default_nicu_beds = st.number_input("عدد حضانات المبتسرين", min_value=1, value=11)
     default_inpatient_beds = st.number_input("عدد أسرة القسم الداخلي", min_value=1, value=95)
 
+# تصفية البيانات حسب السنوات المختارة (يجب أن تأتي قبل التجميع والطباعة)
 df_filtered = df_raw[df_raw["السنة"].isin(selected_years)].copy()
 
 # 7. دالة تجميع البيانات حسب الفلتر الزمني المختار
@@ -294,12 +365,17 @@ def aggregate_by_period(df_in, mode):
 
 df_agg = aggregate_by_period(df_filtered, agg_mode)
 
+# إضافة أداة تخصيص وطباعة تقرير PDF في القائمة الجانبية بعد تجهيز df_agg
 with st.sidebar:
     st.divider()
     st.subheader("🖨️ تخصيص وطباعة تقرير PDF")
 
     period_options = df_agg["الفترة"].tolist()
-    chosen_period = st.selectbox("اختر الفترة للطباعة:", options=period_options)
+    chosen_periods = st.multiselect(
+        "اختر فترة أو أكثر للدمج والطباعة (شهرين أو أكثر / نصف سنة / سنة):",
+        options=period_options,
+        default=[period_options[0]] if period_options else []
+    )
 
     all_sections = [
         "1. الولادات والمواليد",
@@ -317,18 +393,20 @@ with st.sidebar:
         default=all_sections
     )
 
-    if chosen_sections and chosen_period:
-        selected_row = df_agg[df_agg["الفترة"] == chosen_period].iloc[0]
-        custom_pdf_bytes = generate_custom_pdf(selected_row, chosen_period, chosen_sections)
+    if chosen_sections and chosen_periods:
+        subset_df = df_agg[df_agg["الفترة"].isin(chosen_periods)]
+        combined_row = prepare_combined_pdf_row(subset_df)
+        period_title = " + ".join(chosen_periods)
+        custom_pdf_bytes = generate_custom_pdf(combined_row, period_title, chosen_sections)
         st.download_button(
-            label=f"📄 تحميل تقرير ({chosen_period})",
+            label=f"📄 تحميل التقرير ({len(chosen_periods)} فترة)",
             data=custom_pdf_bytes,
-            file_name=f"Report_{chosen_period}.pdf",
+            file_name=f"Hospital_Report_{len(chosen_periods)}_Periods.pdf",
             mime="application/pdf",
             use_container_width=True
         )
     else:
-        st.warning("اختر قسماً واحداً على الأقل لتفعيل الطباعة.")
+        st.warning("اختر فترة واحدة وقسماً واحداً على الأقل لتفعيل الطباعة.")
 
 # 8. إنشاء هيكل التبويبات السبعة الرئيسية
 tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
