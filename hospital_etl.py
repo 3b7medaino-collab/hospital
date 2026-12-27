@@ -209,9 +209,6 @@ st.markdown(f"""
 """, unsafe_allow_html=True)
 
 
-
-
-
 # 2. تعريف الأعمدة القياسية المعتمدة في ملف data.xlsx
 DATA_FILE = "data.xlsx"
 
