@@ -6,14 +6,29 @@ import plotly.graph_objects as go
 from fpdf import FPDF
 import arabic_reshaper
 from bidi.algorithm import get_display
-import urllib.request
+from PIL import Image
+import base64
 import os
 import io
 
-# 1. إعداد الصفحة وطي القائمة الجانبية تلقائياً لتوفير مساحة الشاشة
+# دالة مساعدة للبحث عن الصور بغض النظر عن الامتداد (png / jpg / jpeg)
+def find_image_file(base_name):
+    for ext in [".png", ".jpg", ".jpeg", ".webp"]:
+        if os.path.exists(base_name + ext):
+            return base_name + ext
+    return None
+
+def get_image_base64(path):
+    with open(path, "rb") as f:
+        return base64.b64encode(f.read()).decode()
+
+# 1. إعداد الصفحة ووضع صورة المستشفى كأيقونة في التبويب وعند مشاركة الرابط
+icon_path = find_image_file("hospital_icon")
+page_icon_img = Image.open(icon_path) if icon_path else "🏥"
+
 st.set_page_config(
-    page_title="لوحة مؤشرات مستشفى الصالحية الجديدة المركزي",
-    page_icon="🏥",
+    page_title="التقارير الخاصة بمستشفى الصالحية الجديدة",
+    page_icon=page_icon_img,
     layout="wide",
     initial_sidebar_state="collapsed"
 )
@@ -42,27 +57,26 @@ st.markdown(f"""
 <style>
     @import url('https://googleapis.com');
 
-    html, body, [class*="css"], .stApp {{
+    .stApp {{
         font-family: 'Cairo', sans-serif !important;
-        direction: rtl;
-        text-align: right;
         background-color: {bg_color} !important;
         color: {text_color} !important;
     }}
 
-    /* تكبير وتوضيح زر القائمة الجانبية (☰) في أعلى الصفحة */
-    button[data-testid="stExpandSidebarButton"],
-    [data-testid="collapsedControl"] {{
-        background-color: {primary_color} !important;
-        color: #ffffff !important;
-        border-radius: 8px !important;
-        padding: 4px 10px !important;
-        box-shadow: 0 2px 6px rgba(0,0,0,0.2) !important;
+    /* توجيه النصوص العربية لليمين داخل المحتوى الرئيسي والقائمة الجانبية فقط */
+    [data-testid="stAppViewContainer"] .main .block-container,
+    section[data-testid="stSidebar"] > div {{
+        direction: rtl;
+        text-align: right;
     }}
 
-    /* ضبط القائمة الجانبية لتختفي تماماً عند الطي وتفتح بعرض كامل مريح عند الضغط على الزر */
+    /* إخفاء القائمة الجانبية تماماً عند إغلاقها ومنع ظهور أي شريط ضيق */
     section[data-testid="stSidebar"][aria-expanded="false"] {{
-        display: none !important;
+        transform: translateX(-100%) !important;
+        width: 0px !important;
+        min-width: 0px !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
     }}
     section[data-testid="stSidebar"][aria-expanded="true"] {{
         width: 320px !important;
@@ -70,10 +84,51 @@ st.markdown(f"""
         background-color: {card_bg} !important;
         color: {text_color} !important;
         z-index: 99999 !important;
-        box-shadow: -4px 0 15px rgba(0,0,0,0.25) !important;
     }}
 
-    /* شريط التبويبات الأفقي المرن للموبايل والكمبيوتر */
+    /* إبراز زر فتح القائمة الجانبية في أعلى اليسار */
+    [data-testid="collapsedControl"],
+    button[data-testid="stExpandSidebarButton"] {{
+        background-color: {primary_color} !important;
+        color: #ffffff !important;
+        border-radius: 8px !important;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.25) !important;
+    }}
+
+    /* تنسيق الترويسة المركزية لشعار وزارة الصحة واسم المستشفى */
+    .centered-header {{
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 10px 0 18px 0;
+        margin-bottom: 15px;
+        border-bottom: 2px solid {primary_color};
+    }}
+    .centered-header img {{
+        width: 115px;
+        height: auto;
+        margin-bottom: 10px;
+        border-radius: 12px;
+        background-color: #ffffff;
+        padding: 6px;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.08);
+    }}
+    .centered-header h4 {{
+        margin: 0;
+        color: {primary_color};
+        font-weight: 700;
+        font-size: 1.15rem;
+    }}
+    .centered-header h1 {{
+        margin: 4px 0 0 0;
+        color: {text_color};
+        font-weight: 800;
+        font-size: 1.85rem;
+    }}
+
+    /* شريط التبويبات الأفقي القابل للتمرير بسلاسة على الموبايل */
     .stTabs [data-baseweb="tab-list"] {{
         gap: 6px;
         flex-wrap: nowrap !important;
@@ -113,14 +168,18 @@ st.markdown(f"""
     @media (max-width: 768px) {{
         .block-container {{
             padding-top: 2.5rem !important;
-            padding-left: 0.6rem !important;
-            padding-right: 0.6rem !important;
+            padding-left: 0.7rem !important;
+            padding-right: 0.7rem !important;
         }}
-        h1 {{ font-size: 1.25rem !important; }}
-        h2, h3 {{ font-size: 1.05rem !important; }}
+        .centered-header img {{ width: 90px; }}
+        .centered-header h4 {{ font-size: 0.95rem; }}
+        .centered-header h1 {{ font-size: 1.35rem; }}
     }}
 </style>
 """, unsafe_allow_html=True)
+
+
+
 
 
 # 2. تعريف الأعمدة القياسية المعتمدة في ملف data.xlsx
@@ -186,7 +245,11 @@ def generate_custom_pdf(df_period_row, period_label, selected_sections):
     """توليد تقرير PDF مخصص يطبع الفترة أو الفترات المختارة والأقسام المحددة فقط"""
     pdf = FPDF(orientation="P", unit="mm", format="A4")
     pdf.add_page()
-    
+    moh_pdf_logo = find_image_file("moh_logo")
+    if moh_pdf_logo:
+        pdf.image(moh_pdf_logo, x=92, y=8, w=26)
+        pdf.ln(26)
+
     font_loaded = False
     for f_path in ["arial.ttf", "ARIAL.TTF", "C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]:
         if os.path.exists(f_path):
@@ -303,7 +366,17 @@ def load_and_validate_data():
     return df, None
 
 # 5. التحقق من البيانات وعرض أداة الرفع عند الحاجة
-st.title("🏥 لوحة التحكم الطبية المتكاملة - مستشفى الصالحية الجديدة المركزي")
+# 5. عرض الترويسة المركزية بشعار وزارة الصحة والسكان في منتصف الشاشة
+moh_logo_path = find_image_file("moh_logo")
+logo_html = f'<img src="data:image/png;base64,{get_image_base64(moh_logo_path)}" alt="شعار وزارة الصحة">' if moh_logo_path else ""
+
+st.markdown(f"""
+<div class="centered-header">
+    {logo_html}
+    <h4>جمهورية مصر العربية - وزارة الصحة والسكان - مديرية الشؤون الصحية بالشرقية</h4>
+    <h1>مستشفى الصالحية الجديدة المركزي</h1>
+</div>
+""", unsafe_allow_html=True)
 
 df_raw, error_msg = load_and_validate_data()
 
@@ -317,6 +390,7 @@ if error_msg is not None:
         st.success("✅ تم حفظ ملف data.xlsx بنجاح! جاري إعادة تحميل اللوحة...")
         st.rerun()
     st.stop()
+
 # 6. القائمة الجانبية (Sidebar) والفلاتر الذكية
 with st.sidebar:
     st.header("⚙️ لوحة التحكم والفلاتر")
