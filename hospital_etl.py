@@ -17,6 +17,10 @@ def find_image_file(base_name):
         if os.path.exists(base_name + ext):
             return base_name + ext
     return None
+@st.cache_data
+def get_image_base64(path):
+    with open(path, "rb") as f:
+        return base64.b64encode(f.read()).decode()
 
 def get_image_base64(path):
     with open(path, "rb") as f:
@@ -48,10 +52,10 @@ with st.expander("🎨 تخصيص المظهر والألوان (نهاري / ل
         text_color = "#f8fafc"
         card_bg = "#1e293b"
     else:  # نهاري (Light)
-        bg_color = "#f8fafc"
-        primary_color = "#0f4c81"
-        text_color = "#0f172a"
-        card_bg = "#ffffff"
+        bg_color = "#f8fafc"       # خلفية الصفحة فاتحة مريحة
+        primary_color = "#0f4c81"  # لون العناوين والأزرار كحلي غامق
+        text_color = "#000000"     # لون النصوص والأرقام أسود واضح تماماً
+        card_bg = "#ffffff"        # خلفية البطاقات والجدول بيضاء نقية
 
 st.markdown(f"""
 <style>
@@ -348,6 +352,10 @@ def generate_custom_pdf(df_period_row, period_label, selected_sections):
     return bytes(pdf.output())
 
 # 4. دالة التحقق من وجود ملف data.xlsx وقراءته
+@st.cache_data
+def load_and_validate_data():
+    ...
+
 def load_and_validate_data():
     if not os.path.exists(DATA_FILE):
         return None, "ملف قاعدة البيانات (data.xlsx) غير موجود على السيرفر."
