@@ -57,25 +57,33 @@ with st.expander("🎨 تخصيص المظهر والألوان (نهاري / ل
         text_color = "#000000"     # نصوص وأرقام سوداء داكنة 100%
         card_bg = "#ffffff"        # بطاقات بيضاء نقية
 
+scheme_type = "dark" if theme_mode == "ليلي (Dark)" else "light"
 
 st.markdown(f"""
 <style>
     @import url('https://googleapis.com');
 
-    .stApp {{
+    /* إجبار متصفح الموبايل على عدم عكس الألوان تلقائياً */
+    :root, html, body, .stApp {{
+        color-scheme: {scheme_type} !important;
         font-family: 'Cairo', sans-serif !important;
         background-color: {bg_color} !important;
         color: {text_color} !important;
     }}
 
-    /* توجيه النصوص العربية لليمين داخل المحتوى الرئيسي والقائمة الجانبية فقط */
+    [data-testid="stAppViewContainer"],
+    [data-testid="stHeader"] {{
+        background-color: {bg_color} !important;
+    }}
+
+    /* توجيه النصوص العربية لليمين داخل المحتوى الرئيسي والقائمة الجانبية */
     [data-testid="stAppViewContainer"] .main .block-container,
     section[data-testid="stSidebar"] > div {{
         direction: rtl;
         text-align: right;
     }}
 
-    /* إخفاء القائمة الجانبية تماماً عند إغلاقها ومنع ظهور أي شريط ضيق */
+    /* إخفاء القائمة الجانبية تماماً عند إغلاقها */
     section[data-testid="stSidebar"][aria-expanded="false"] {{
         transform: translateX(-100%) !important;
         width: 0px !important;
@@ -87,20 +95,18 @@ st.markdown(f"""
         width: 320px !important;
         max-width: 88vw !important;
         background-color: {card_bg} !important;
-        color: {text_color} !important;
         z-index: 99999 !important;
     }}
 
-    /* إبراز زر فتح القائمة الجانبية في أعلى اليسار */
+    /* زر فتح القائمة الجانبية */
     [data-testid="collapsedControl"],
     button[data-testid="stExpandSidebarButton"] {{
         background-color: {primary_color} !important;
         color: #ffffff !important;
         border-radius: 8px !important;
-        box-shadow: 0 2px 6px rgba(0,0,0,0.25) !important;
     }}
 
-    /* تنسيق الترويسة المركزية لشعار وزارة الصحة واسم المستشفى */
+    /* الترويسة المركزية */
     .centered-header {{
         display: flex;
         flex-direction: column;
@@ -112,62 +118,81 @@ st.markdown(f"""
         border-bottom: 2px solid {primary_color};
     }}
     .centered-header img {{
-        width: 115px;
+        width: 110px;
         height: auto;
         margin-bottom: 10px;
         border-radius: 12px;
         background-color: #ffffff;
         padding: 6px;
-        box-shadow: 0 4px 10px rgba(0,0,0,0.08);
     }}
     .centered-header h4 {{
         margin: 0;
-        color: {primary_color};
-        font-weight: 700;
-        font-size: 1.15rem;
+        color: {primary_color} !important;
+        font-weight: 800;
     }}
     .centered-header h1 {{
         margin: 4px 0 0 0;
-        color: {text_color};
+        color: {text_color} !important;
         font-weight: 800;
-        font-size: 1.85rem;
     }}
 
-    /* شريط التبويبات الأفقي القابل للتمرير بسلاسة على الموبايل */
+    /* شريط التبويبات */
     .stTabs [data-baseweb="tab-list"] {{
         gap: 6px;
         flex-wrap: nowrap !important;
         overflow-x: auto !important;
         padding-bottom: 6px;
-        -webkit-overflow-scrolling: touch;
     }}
     .stTabs [data-baseweb="tab"] {{
         background-color: {card_bg} !important;
-        color: {text_color} !important;
-        border: 1px solid #cbd5e1 !important;
+        border: 1px solid #94a3b8 !important;
         border-radius: 8px !important;
         padding: 8px 14px !important;
-        font-weight: 700 !important;
         white-space: nowrap !important;
         flex-shrink: 0 !important;
     }}
+    .stTabs [data-baseweb="tab"] * {{
+        color: {text_color} !important;
+        font-weight: 700 !important;
+    }}
     .stTabs [aria-selected="true"] {{
         background-color: {primary_color} !important;
-        color: #ffffff !important;
         border-color: {primary_color} !important;
     }}
-
-    /* بطاقات المؤشرات */
-    div[data-testid="metric-container"] {{
-        background-color: {card_bg} !important;
-        color: {text_color} !important;
-        border: 1px solid #cbd5e1 !important;
-        border-right: 5px solid {primary_color} !important;
-        padding: 12px 16px !important;
-        border-radius: 10px !important;
+    .stTabs [aria-selected="true"] * {{
+        color: #ffffff !important;
     }}
-    div[data-testid="metric-container"] * {{
+
+    /* إجبار وضوح جميع النصوص والأرقام في البطاقات والقوائم */
+    div[data-testid="metric-container"],
+    div[data-testid="stMetric"],
+    [data-testid="stExpander"] {{
+        background-color: {card_bg} !important;
+        border: 1px solid #94a3b8 !important;
+        border-right: 5px solid {primary_color} !important;
+        border-radius: 10px !important;
+        padding: 12px 16px !important;
+    }}
+
+    /* قاعدة شاملة لإظهار كل النصوص والأرقام بلون واضح 100% */
+    [data-testid="stMetricValue"] *,
+    [data-testid="stMetricLabel"] *,
+    .stMarkdown *,
+    .stRadio *,
+    .stSelectbox label,
+    .stMultiSelect label,
+    section[data-testid="stSidebar"] * {{
         color: {text_color} !important;
+        -webkit-text-fill-color: {text_color} !important;
+        opacity: 1 !important;
+    }}
+
+    /* استثناء الأزرار الملونة والتبويب النشط ليبقى نصها أبيض */
+    .stTabs [aria-selected="true"] *,
+    button[kind="primary"] *,
+    [data-testid="stDownloadButton"] button * {{
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
     }}
 
     @media (max-width: 768px) {{
@@ -176,9 +201,9 @@ st.markdown(f"""
             padding-left: 0.7rem !important;
             padding-right: 0.7rem !important;
         }}
-        .centered-header img {{ width: 90px; }}
+        .centered-header img {{ width: 85px; }}
         .centered-header h4 {{ font-size: 0.95rem; }}
-        .centered-header h1 {{ font-size: 1.35rem; }}
+        .centered-header h1 {{ font-size: 1.3rem; }}
     }}
 </style>
 """, unsafe_allow_html=True)
