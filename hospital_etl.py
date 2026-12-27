@@ -930,3 +930,19 @@ with tab7:
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             use_container_width=True
         )
+import pandas as pd
+
+data = [
+    {"اسم العيادة": "عيادة السمعيات", "عدد الحالات": 99},
+    {"اسم العيادة": "عيادة التشخيص عن بعد (التليمدسين)", "عدد الحالات": 14},
+    {"اسم العيادة": "الإجمالي", "عدد الحالات": 113}
+]
+
+df = pd.DataFrame(data)
+with pd.ExcelWriter("clinics.xlsx", engine="openpyxl") as writer:
+    df.to_excel(writer, index=False, startrow=2, sheet_name="العيادات")
+    ws = writer.sheets["العيادات"]
+    ws["A1"] = "مديرية الشؤون الصحية بالشرقية"
+    ws["B1"] = "مستشفى الصالحية الجديدة المركزي"
+
+print("✅ تم إنشاء ملف clinics.xlsx بنجاح!")
