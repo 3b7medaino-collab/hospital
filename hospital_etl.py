@@ -10,98 +10,118 @@ import urllib.request
 import os
 import io
 
-# 1. إعداد الصفحة وتنسيق RTL
+# 1. إعداد الصفحة وطي القائمة الجانبية تلقائياً لتوفير مساحة الشاشة
 st.set_page_config(
     page_title="لوحة مؤشرات مستشفى الصالحية الجديدة المركزي",
     page_icon="🏥",
     layout="wide",
-    initial_sidebar_state="auto"
-)
-st.set_page_config(
-    page_title="لوحة مؤشرات مستشفى الصالحية الجديدة المركزي",
-    page_icon="🏥",
-    layout="wide",
-    initial_sidebar_state="auto"
+    initial_sidebar_state="collapsed"
 )
 
-st.markdown("""
+# أداة اختيار المظهر (داكن / فاتح / مخصص) في أعلى الصفحة
+with st.expander("🎨 تخصيص المظهر والألوان (نهاري / ليلي / مخصص)", expanded=False):
+    th_c1, th_c2, th_c3 = st.columns(3)
+    theme_mode = th_c1.radio("اختر وضع العرض:", ["نهاري (Light)", "ليلي (Dark)", "مخصص (Custom)"], horizontal=True)
+    if theme_mode == "مخصص (Custom)":
+        bg_color = th_c2.color_picker("لون الخلفية", "#f8fafc")
+        primary_color = th_c3.color_picker("اللون الأساسي للأزرار والتبويبات", "#0f4c81")
+        text_color = "#0f172a"
+        card_bg = "#ffffff"
+    elif theme_mode == "ليلي (Dark)":
+        bg_color = "#0e1117"
+        primary_color = "#3b82f6"
+        text_color = "#f8fafc"
+        card_bg = "#1e293b"
+    else:  # نهاري (Light)
+        bg_color = "#f8fafc"
+        primary_color = "#0f4c81"
+        text_color = "#0f172a"
+        card_bg = "#ffffff"
+
+st.markdown(f"""
 <style>
     @import url('https://googleapis.com');
-    
-    html, body, [class*="css"] {
-        font-family: 'Cairo', sans-serif;
+
+    html, body, [class*="css"], .stApp {{
+        font-family: 'Cairo', sans-serif !important;
         direction: rtl;
         text-align: right;
-    }
+        background-color: {bg_color} !important;
+        color: {text_color} !important;
+    }}
 
-    /* منع تكسير الكلمات العربية عمودياً في الشاشات الصغيرة */
-    section[data-testid="stSidebar"] {
-        min-width: 280px !important;
-        max-width: 340px !important;
-    }
-    section[data-testid="stSidebar"] * {
-        word-break: keep-all !important;
-        overflow-wrap: break-word !important;
-        white-space: normal !important;
-    }
+    /* تكبير وتوضيح زر القائمة الجانبية (☰) في أعلى الصفحة */
+    button[data-testid="stExpandSidebarButton"],
+    [data-testid="collapsedControl"] {{
+        background-color: {primary_color} !important;
+        color: #ffffff !important;
+        border-radius: 8px !important;
+        padding: 4px 10px !important;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.2) !important;
+    }}
 
-    /* تنسيق التبويبات لتكون قابلة للتمرير الأفقي بسلاسة على الموبايل */
-    .stTabs [data-baseweb="tab-list"] {
+    /* ضبط القائمة الجانبية لتختفي تماماً عند الطي وتفتح بعرض كامل مريح عند الضغط على الزر */
+    section[data-testid="stSidebar"][aria-expanded="false"] {{
+        display: none !important;
+    }}
+    section[data-testid="stSidebar"][aria-expanded="true"] {{
+        width: 320px !important;
+        max-width: 88vw !important;
+        background-color: {card_bg} !important;
+        color: {text_color} !important;
+        z-index: 99999 !important;
+        box-shadow: -4px 0 15px rgba(0,0,0,0.25) !important;
+    }}
+
+    /* شريط التبويبات الأفقي المرن للموبايل والكمبيوتر */
+    .stTabs [data-baseweb="tab-list"] {{
         gap: 6px;
         flex-wrap: nowrap !important;
         overflow-x: auto !important;
         padding-bottom: 6px;
         -webkit-overflow-scrolling: touch;
-    }
-    .stTabs [data-baseweb="tab"] {
-        background-color: #f1f5f9;
-        color: #1e293b !important;
-        border-radius: 8px;
-        padding: 8px 14px;
-        font-weight: 700;
+    }}
+    .stTabs [data-baseweb="tab"] {{
+        background-color: {card_bg} !important;
+        color: {text_color} !important;
+        border: 1px solid #cbd5e1 !important;
+        border-radius: 8px !important;
+        padding: 8px 14px !important;
+        font-weight: 700 !important;
         white-space: nowrap !important;
         flex-shrink: 0 !important;
-    }
-    .stTabs [aria-selected="true"] {
-        background-color: #0f4c81 !important;
-        color: white !important;
-    }
+    }}
+    .stTabs [aria-selected="true"] {{
+        background-color: {primary_color} !important;
+        color: #ffffff !important;
+        border-color: {primary_color} !important;
+    }}
 
-    /* تنسيق بطاقات الأرقام لتتكيف مع حجم الشاشة */
-    div[data-testid="metric-container"] {
-        background-color: #ffffff;
-        color: #0f172a !important;
-        border: 1px solid #e2e8f0;
-        border-right: 5px solid #0f4c81;
-        padding: 12px 16px;
-        border-radius: 10px;
-        box-shadow: 0 2px 6px rgba(0,0,0,0.04);
-    }
-    div[data-testid="metric-container"] label,
-    div[data-testid="metric-container"] [data-testid="stMetricValue"] {
-        color: #0f172a !important;
-    }
+    /* بطاقات المؤشرات */
+    div[data-testid="metric-container"] {{
+        background-color: {card_bg} !important;
+        color: {text_color} !important;
+        border: 1px solid #cbd5e1 !important;
+        border-right: 5px solid {primary_color} !important;
+        padding: 12px 16px !important;
+        border-radius: 10px !important;
+    }}
+    div[data-testid="metric-container"] * {{
+        color: {text_color} !important;
+    }}
 
-    /* تحسين العرض على شاشات الهواتف (أقل من 768 بكسل) */
-    @media (max-width: 768px) {
-        .block-container {
-            padding-top: 2rem !important;
-            padding-left: 0.8rem !important;
-            padding-right: 0.8rem !important;
-        }
-        h1 {
-            font-size: 1.35rem !important;
-        }
-        h2, h3 {
-            font-size: 1.15rem !important;
-        }
-        section[data-testid="stSidebar"] {
-            width: 85vw !important;
-            min-width: 85vw !important;
-        }
-    }
+    @media (max-width: 768px) {{
+        .block-container {{
+            padding-top: 2.5rem !important;
+            padding-left: 0.6rem !important;
+            padding-right: 0.6rem !important;
+        }}
+        h1 {{ font-size: 1.25rem !important; }}
+        h2, h3 {{ font-size: 1.05rem !important; }}
+    }}
 </style>
 """, unsafe_allow_html=True)
+
 
 # 2. تعريف الأعمدة القياسية المعتمدة في ملف data.xlsx
 DATA_FILE = "data.xlsx"
