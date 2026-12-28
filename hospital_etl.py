@@ -862,126 +862,178 @@ with tab6:
 # ==========================================
 # التبويب السابع: 7. إدارة وتعديل قاعدة البيانات
 # ==========================================
+# ==========================================
+# التبويب السابع: 7. إدارة وتعديل قاعدة البيانات (محمي بكلمة مرور)
+# ==========================================
 with tab7:
-    st.subheader("🗄️ إدارة وتحديث قاعدة بيانات المستشفى (data.xlsx)")
+    st.subheader("🔒 إدارة وتحديث قاعدة بيانات المستشفى (مخصص للمسؤول فقط)")
+    admin_pwd_monthly = st.text_input("أدخل كلمة المرور لفتح صلاحيات التعديل والإضافة:", type="password", key="monthly_admin_pwd")
 
-    with st.expander("➕ إضافة بيانات شهر جديد (أو تحديث شهر موجود)", expanded=False):
-        with st.form("add_month_form", clear_on_submit=True):
-            st.markdown("##### 📅 البيانات الزمنية")
-            f_col1, f_col2 = st.columns(2)
-            in_year = f_col1.number_input("السنة", min_value=2020, max_value=2050, value=2026, step=1)
-            in_month = f_col2.selectbox("الشهر", options=list(MONTH_ORDER.keys()))
+    if admin_pwd_monthly == "Alsalhia2026":  # 👈 يمكنك تغيير كلمة المرور هنا لأي كلمة تريدها
+        st.success("✅ تم التحقق بنجاح! صلاحيات الإضافة والتعديل مفعّلة الآن.")
 
-            st.markdown("##### 👶 الولادات والمواليد")
-            b_c1, b_c2, b_c3, b_c4 = st.columns(4)
-            in_nat = b_c1.number_input("ولادة طبيعية", min_value=0, value=0)
-            in_ces = b_c2.number_input("ولادة قيصرية", min_value=0, value=0)
-            in_live = b_c3.number_input("مواليد أحياء", min_value=0, value=0)
-            in_still = b_c4.number_input("مواليد موتى", min_value=0, value=0)
+        with st.expander("📅 إنشاء سنة كاملة جديدة (12 شهر) بضغطة زر", expanded=False):
+            y_col1, y_col2 = st.columns([1, 2])
+            new_full_year = y_col1.number_input("أدخل رقم السنة الجديدة:", min_value=2020, max_value=2050, value=2027, step=1)
+            if y_col2.button(f"✨ توليد الـ 12 شهراً لسنة {new_full_year}", use_container_width=True):
+                if new_full_year in df_raw["السنة"].values:
+                    st.warning(f"⚠️ سنة {new_full_year} موجودة بالفعل في قاعدة البيانات! يمكنك تعديل أشهرها من الجدول بالأسفل.")
+                else:
+                    months_list = [
+                        ('يناير', 1, 'H1'), ('فبراير', 2, 'H1'), ('مارس', 3, 'H1'),
+                        ('ابريل', 4, 'H1'), ('مايو', 5, 'H1'), ('يونيو', 6, 'H1'),
+                        ('يوليو', 7, 'H2'), ('اغسطس', 8, 'H2'), ('سبتمبر', 9, 'H2'),
+                        ('اكتوبر', 10, 'H2'), ('نوفمبر', 11, 'H2'), ('ديسمبر', 12, 'H2')
+                    ]
+                    new_year_rows = []
+                    for m_name, m_num, h_yr in months_list:
+                        row_dict = {col: 0 for col in REQUIRED_COLUMNS}
+                        row_dict.update({
+                            "السنة": int(new_full_year),
+                            "الشهر": m_name,
+                            "رقم_الشهر": m_num,
+                            "نصف_السنة": h_yr,
+                            "الغسيل_إجمالى_ماكينات": 21,
+                            "العناية_عدد_الأسرة": default_icu_beds,
+                            "المبتسرين_عدد_الحضانات": default_nicu_beds,
+                            "الأسرة_الإجمالى": default_inpatient_beds,
+                            "نسبة_إشغال_العناية": 0.0,
+                            "نسبة_إشغال_المبتسرين": 0.0,
+                            "نسبة_شغل_الأسرة": 0.0,
+                            "متوسط_مدة_الإقامة": 0.0
+                        })
+                        new_year_rows.append(row_dict)
+                    
+                    df_with_new_year = pd.concat([df_raw, pd.DataFrame(new_year_rows)], ignore_index=True)
+                    df_with_new_year = df_with_new_year.sort_values(by=["السنة", "رقم_الشهر"]).reset_index(drop=True)
+                    df_with_new_year.to_excel(DATA_FILE, index=False, engine="openpyxl")
+                    st.cache_data.clear()
+                    st.success(f"✅ تم إنشاء الـ 12 شهراً لسنة {new_full_year} بنجاح!")
+                    st.rerun()
 
-            st.markdown("##### 🩸 وحدة الغسيل الكلوي")
-            d_c1, d_c2, d_c3 = st.columns(3)
-            in_dial_sess = d_c1.number_input("إجمالي الجلسات", min_value=0, value=0)
-            in_dial_pat = d_c2.number_input("إجمالي المرضى", min_value=0, value=0)
-            in_dial_mach = d_c3.number_input("إجمالي الماكينات", min_value=0, value=21)
+        with st.expander("➕ إضافة بيانات شهر جديد (أو تحديث شهر موجود)", expanded=False):
+            with st.form("add_month_form", clear_on_submit=True):
+                st.markdown("##### 📅 البيانات الزمنية")
+                f_col1, f_col2 = st.columns(2)
+                in_year = f_col1.number_input("السنة", min_value=2020, max_value=2050, value=2026, step=1)
+                in_month = f_col2.selectbox("الشهر", options=list(MONTH_ORDER.keys()))
 
-            st.markdown("##### 🔪 العمليات الجراحية")
-            o_c1, o_c2, o_c3 = st.columns(3)
-            in_op_in = o_c1.number_input("عمليات القسم الداخلي", min_value=0, value=0)
-            in_op_out = o_c2.number_input("عمليات صغرى بالعيادات (خارجي)", min_value=0, value=0)
-            in_op_er = o_c3.number_input("عمليات الطوارئ والاستقبال", min_value=0, value=0)
+                st.markdown("##### 👶 الولادات والمواليد")
+                b_c1, b_c2, b_c3, b_c4 = st.columns(4)
+                in_nat = b_c1.number_input("ولادة طبيعية", min_value=0, value=0)
+                in_ces = b_c2.number_input("ولادة قيصرية", min_value=0, value=0)
+                in_live = b_c3.number_input("مواليد أحياء", min_value=0, value=0)
+                in_still = b_c4.number_input("مواليد موتى", min_value=0, value=0)
 
-            st.markdown("##### 🩺 العيادات الخارجية")
-            cl_c1, cl_c2 = st.columns(2)
-            in_cl_free = cl_c1.number_input("عيادات مجاني", min_value=0, value=0)
-            in_cl_econ = cl_c2.number_input("عيادات اقتصادي", min_value=0, value=0)
+                st.markdown("##### 🩸 وحدة الغسيل الكلوي")
+                d_c1, d_c2, d_c3 = st.columns(3)
+                in_dial_sess = d_c1.number_input("إجمالي الجلسات", min_value=0, value=0)
+                in_dial_pat = d_c2.number_input("إجمالي المرضى", min_value=0, value=0)
+                in_dial_mach = d_c3.number_input("إجمالي الماكينات", min_value=0, value=21)
 
-            st.markdown("##### 🔬 المعمل والأشعة")
-            lr_c1, lr_c2, lr_c3, lr_c4 = st.columns(4)
-            in_lab = lr_c1.number_input("حالات المعمل", min_value=0, value=0)
-            in_xray = lr_c2.number_input("حالات الأشعة العادية", min_value=0, value=0)
-            in_us = lr_c3.number_input("حالات الموجات فوق الصوتية", min_value=0, value=0)
-            in_ct = lr_c4.number_input("حالات الأشعة المقطعية", min_value=0, value=0)
+                st.markdown("##### 🔪 العمليات الجراحية")
+                o_c1, o_c2, o_c3 = st.columns(3)
+                in_op_in = o_c1.number_input("عمليات القسم الداخلي", min_value=0, value=0)
+                in_op_out = o_c2.number_input("عمليات صغرى بالعيادات (خارجي)", min_value=0, value=0)
+                in_op_er = o_c3.number_input("عمليات الطوارئ والاستقبال", min_value=0, value=0)
 
-            st.markdown("##### 🚨 العناية المركزة")
-            ic_c1, ic_c2, ic_c3, ic_c4, ic_c5 = st.columns(5)
-            in_icu_beds = ic_c1.number_input("عدد أسرة العناية", min_value=1, value=7)
-            in_icu_alive = ic_c2.number_input("عناية - خروج أحياء", min_value=0, value=0)
-            in_icu_dead = ic_c3.number_input("عناية - خروج وفاة", min_value=0, value=0)
-            in_icu_days = ic_c4.number_input("عناية - أيام العلاج", min_value=0, value=0)
-            in_icu_occ = ic_c5.number_input("نسبة إشغال العناية (مثال 0.85)", min_value=0.0, max_value=2.0, value=0.0, step=0.01)
+                st.markdown("##### 🩺 العيادات الخارجية")
+                cl_c1, cl_c2 = st.columns(2)
+                in_cl_free = cl_c1.number_input("عيادات مجاني", min_value=0, value=0)
+                in_cl_econ = cl_c2.number_input("عيادات اقتصادي", min_value=0, value=0)
 
-            st.markdown("##### 🍼 الحضانة (المبتسرين)")
-            ni_c1, ni_c2, ni_c3, ni_c4, ni_c5 = st.columns(5)
-            in_nicu_beds = ni_c1.number_input("عدد الحضانات", min_value=1, value=11)
-            in_nicu_alive = ni_c2.number_input("حضانة - خروج أحياء", min_value=0, value=0)
-            in_nicu_dead = ni_c3.number_input("حضانة - خروج وفاة", min_value=0, value=0)
-            in_nicu_days = ni_c4.number_input("حضانة - أيام العلاج", min_value=0, value=0)
-            in_nicu_occ = ni_c5.number_input("نسبة إشغال الحضانة (مثال 0.75)", min_value=0.0, max_value=2.0, value=0.0, step=0.01)
+                st.markdown("##### 🔬 المعمل والأشعة")
+                lr_c1, lr_c2, lr_c3, lr_c4 = st.columns(4)
+                in_lab = lr_c1.number_input("حالات المعمل", min_value=0, value=0)
+                in_xray = lr_c2.number_input("حالات الأشعة العادية", min_value=0, value=0)
+                in_us = lr_c3.number_input("حالات الموجات فوق الصوتية", min_value=0, value=0)
+                in_ct = lr_c4.number_input("حالات الأشعة المقطعية", min_value=0, value=0)
 
-            st.markdown("##### 🛏️ القسم الداخلي")
-            ip_c1, ip_c2, ip_c3, ip_c4, ip_c5, ip_c6 = st.columns(6)
-            in_inp_beds = ip_c1.number_input("إجمالي الأسرة الفعالة", min_value=1, value=95)
-            in_inp_out = ip_c2.number_input("داخلي - خروج", min_value=0, value=0)
-            in_inp_dead = ip_c3.number_input("داخلي - وفيات", min_value=0, value=0)
-            in_inp_days = ip_c4.number_input("داخلي - أيام العلاج", min_value=0, value=0)
-            in_inp_occ = ip_c5.number_input("نسبة شغل الأسرة (مثال 0.25)", min_value=0.0, max_value=2.0, value=0.0, step=0.01)
-            in_inp_los = ip_c6.number_input("متوسط مدة الإقامة (يوم)", min_value=0.0, max_value=60.0, value=0.0, step=0.1)
+                st.markdown("##### 🚨 العناية المركزة")
+                ic_c1, ic_c2, ic_c3, ic_c4, ic_c5 = st.columns(5)
+                in_icu_beds = ic_c1.number_input("عدد أسرة العناية", min_value=1, value=7)
+                in_icu_alive = ic_c2.number_input("عناية - خروج أحياء", min_value=0, value=0)
+                in_icu_dead = ic_c3.number_input("عناية - خروج وفاة", min_value=0, value=0)
+                in_icu_days = ic_c4.number_input("عناية - أيام العلاج", min_value=0, value=0)
+                in_icu_occ = ic_c5.number_input("نسبة إشغال العناية (مثال 0.85)", min_value=0.0, max_value=2.0, value=0.0, step=0.01)
 
-            submitted = st.form_submit_button("💾 إضافة / تحديث الشهر في قاعدة البيانات", use_container_width=True)
-            if submitted:
-                m_num = MONTH_ORDER[in_month]
-                half_yr = "H1" if m_num <= 6 else "H2"
-                new_row = {
-                    "السنة": int(in_year), "الشهر": in_month, "رقم_الشهر": m_num, "نصف_السنة": half_yr,
-                    "ولادة_طبيعية": in_nat, "ولادة_قيصرية": in_ces, "مواليد_أحياء": in_live, "مواليد_موتى": in_still,
-                    "الغسيل_إجمالى_جلسات": in_dial_sess, "الغسيل_إجمالى_مرضى": in_dial_pat, "الغسيل_إجمالى_ماكينات": in_dial_mach,
-                    "العمليات_جملة_الداخلى": in_op_in, "عمليات_صغرى_بالعيادات": in_op_out,
-                    "عمليات_الطوارئ_والإستقبال": in_op_er, "جملة_العمليات_داخلى_وخارجى": in_op_in + in_op_out + in_op_er,
-                    "العيادات_مجانى": in_cl_free, "العيادات_إقتصادى": in_cl_econ, "العيادات_الإجمالى": in_cl_free + in_cl_econ,
-                    "المعمل_حالات": in_lab, "الأشعة_العادية_حالات": in_xray, "موجات_صوتية_حالات": in_us, "أشعة_مقطعية_حالات": in_ct,
-                    "العناية_عدد_الأسرة": in_icu_beds, "العناية_خروج_أحياء": in_icu_alive, "العناية_خروج_وفاة": in_icu_dead,
-                    "العناية_أيام_العلاج": in_icu_days, "نسبة_إشغال_العناية": in_icu_occ,
-                    "المبتسرين_عدد_الحضانات": in_nicu_beds, "المبتسرين_خروج_أحياء": in_nicu_alive, "المبتسرين_خروج_وفاة": in_nicu_dead,
-                    "المبتسرين_أيام_العلاج": in_nicu_days, "نسبة_إشغال_المبتسرين": in_nicu_occ,
-                    "الأسرة_الإجمالى": in_inp_beds, "الداخلى_خروج": in_inp_out, "الداخلى_وفيات": in_inp_dead,
-                    "الداخلى_أيام_العلاج": in_inp_days, "نسبة_شغل_الأسرة": in_inp_occ, "متوسط_مدة_الإقامة": in_inp_los
-                }
+                st.markdown("##### 🍼 الحضانة (المبتسرين)")
+                ni_c1, ni_c2, ni_c3, ni_c4, ni_c5 = st.columns(5)
+                in_nicu_beds = ni_c1.number_input("عدد الحضانات", min_value=1, value=11)
+                in_nicu_alive = ni_c2.number_input("حضانة - خروج أحياء", min_value=0, value=0)
+                in_nicu_dead = ni_c3.number_input("حضانة - خروج وفاة", min_value=0, value=0)
+                in_nicu_days = ni_c4.number_input("حضانة - أيام العلاج", min_value=0, value=0)
+                in_nicu_occ = ni_c5.number_input("نسبة إشغال الحضانة (مثال 0.75)", min_value=0.0, max_value=2.0, value=0.0, step=0.01)
 
-                df_updated = df_raw[~((df_raw["السنة"] == int(in_year)) & (df_raw["رقم_الشهر"] == m_num))].copy()
-                df_updated = pd.concat([df_updated, pd.DataFrame([new_row])], ignore_index=True)
-                df_updated = df_updated.sort_values(by=["السنة", "رقم_الشهر"]).reset_index(drop=True)
-                df_updated.to_excel(DATA_FILE, index=False, engine="openpyxl")
-                st.success(f"✅ تم حفظ وتحديث بيانات شهر ({in_month} {in_year}) بنجاح!")
+                st.markdown("##### 🛏️ القسم الداخلي")
+                ip_c1, ip_c2, ip_c3, ip_c4, ip_c5, ip_c6 = st.columns(6)
+                in_inp_beds = ip_c1.number_input("إجمالي الأسرة الفعالة", min_value=1, value=95)
+                in_inp_out = ip_c2.number_input("داخلي - خروج", min_value=0, value=0)
+                in_inp_dead = ip_c3.number_input("داخلي - وفيات", min_value=0, value=0)
+                in_inp_days = ip_c4.number_input("داخلي - أيام العلاج", min_value=0, value=0)
+                in_inp_occ = ip_c5.number_input("نسبة شغل الأسرة (مثال 0.25)", min_value=0.0, max_value=2.0, value=0.0, step=0.01)
+                in_inp_los = ip_c6.number_input("متوسط مدة الإقامة (يوم)", min_value=0.0, max_value=60.0, value=0.0, step=0.1)
+
+                submitted = st.form_submit_button("💾 إضافة / تحديث الشهر في قاعدة البيانات", use_container_width=True)
+                if submitted:
+                    m_num = MONTH_ORDER[in_month]
+                    half_yr = "H1" if m_num <= 6 else "H2"
+                    new_row = {
+                        "السنة": int(in_year), "الشهر": in_month, "رقم_الشهر": m_num, "نصف_السنة": half_yr,
+                        "ولادة_طبيعية": in_nat, "ولادة_قيصرية": in_ces, "مواليد_أحياء": in_live, "مواليد_موتى": in_still,
+                        "الغسيل_إجمالى_جلسات": in_dial_sess, "الغسيل_إجمالى_مرضى": in_dial_pat, "الغسيل_إجمالى_ماكينات": in_dial_mach,
+                        "العمليات_جملة_الداخلى": in_op_in, "عمليات_صغرى_بالعيادات": in_op_out,
+                        "عمليات_الطوارئ_والإستقبال": in_op_er, "جملة_العمليات_داخلى_وخارجى": in_op_in + in_op_out + in_op_er,
+                        "العيادات_مجانى": in_cl_free, "العيادات_إقتصادى": in_cl_econ, "العيادات_الإجمالى": in_cl_free + in_cl_econ,
+                        "المعمل_حالات": in_lab, "الأشعة_العادية_حالات": in_xray, "موجات_صوتية_حالات": in_us, "أشعة_مقطعية_حالات": in_ct,
+                        "العناية_عدد_الأسرة": in_icu_beds, "العناية_خروج_أحياء": in_icu_alive, "العناية_خروج_وفاة": in_icu_dead,
+                        "العناية_أيام_العلاج": in_icu_days, "نسبة_إشغال_العناية": in_icu_occ,
+                        "المبتسرين_عدد_الحضانات": in_nicu_beds, "المبتسرين_خروج_أحياء": in_nicu_alive, "المبتسرين_خروج_وفاة": in_nicu_dead,
+                        "المبتسرين_أيام_العلاج": in_nicu_days, "نسبة_إشغال_المبتسرين": in_nicu_occ,
+                        "الأسرة_الإجمالى": in_inp_beds, "الداخلى_خروج": in_inp_out, "الداخلى_وفيات": in_inp_dead,
+                        "الداخلى_أيام_العلاج": in_inp_days, "نسبة_شغل_الأسرة": in_inp_occ, "متوسط_مدة_الإقامة": in_inp_los
+                    }
+
+                    df_updated = df_raw[~((df_raw["السنة"] == int(in_year)) & (df_raw["رقم_الشهر"] == m_num))].copy()
+                    df_updated = pd.concat([df_updated, pd.DataFrame([new_row])], ignore_index=True)
+                    df_updated = df_updated.sort_values(by=["السنة", "رقم_الشهر"]).reset_index(drop=True)
+                    df_updated.to_excel(DATA_FILE, index=False, engine="openpyxl")
+                    st.cache_data.clear()
+                    st.success(f"✅ تم حفظ وتحديث بيانات شهر ({in_month} {in_year}) بنجاح!")
+                    st.rerun()
+        st.divider()
+        st.markdown("#### ✏️ تعديل البيانات مباشرة داخل الجدول (إضافة / تعديل / حذف صفوف)")
+        edited_df = st.data_editor(
+            df_raw,
+            num_rows="dynamic",
+            use_container_width=True,
+            key="main_data_editor"
+        )
+
+        btn_col1, btn_col2 = st.columns(2)
+        with btn_col1:
+            if st.button("💾 حفظ التعديلات على السيرفر (data.xlsx)", type="primary", use_container_width=True):
+                edited_df["رقم_الشهر"] = edited_df["الشهر"].map(MONTH_ORDER).fillna(edited_df["رقم_الشهر"]).astype(int)
+                edited_df["نصف_السنة"] = np.where(edited_df["رقم_الشهر"] <= 6, "H1", "H2")
+                edited_df = edited_df.sort_values(by=["السنة", "رقم_الشهر"]).reset_index(drop=True)
+                edited_df.to_excel(DATA_FILE, index=False, engine="openpyxl")
+                st.cache_data.clear()
+                st.success("✅ تم حفظ التعديلات على السيرفر وتحديث جميع الرسوم البيانية بنجاح!")
                 st.rerun()
 
-    st.divider()
-    st.markdown("#### ✏️ تعديل البيانات مباشرة داخل الجدول (إضافة / تعديل / حذف صفوف)")
-    edited_df = st.data_editor(
-        df_raw,
-        num_rows="dynamic",
-        use_container_width=True,
-        key="main_data_editor"
-    )
+        with btn_col2:
+            excel_buffer = io.BytesIO()
+            with pd.ExcelWriter(excel_buffer, engine="openpyxl") as writer:
+                edited_df.to_excel(writer, index=False, sheet_name="Hospital_Data")
+            st.download_button(
+                label="📥 تحميل نسخة Excel المحدثة",
+                data=excel_buffer.getvalue(),
+                file_name="data_updated.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                use_container_width=True
+            )
 
-    btn_col1, btn_col2 = st.columns(2)
-    with btn_col1:
-        if st.button("💾 حفظ التعديلات على السيرفر (data.xlsx)", type="primary", use_container_width=True):
-            edited_df["رقم_الشهر"] = edited_df["الشهر"].map(MONTH_ORDER).fillna(edited_df["رقم_الشهر"]).astype(int)
-            edited_df["نصف_السنة"] = np.where(edited_df["رقم_الشهر"] <= 6, "H1", "H2")
-            edited_df = edited_df.sort_values(by=["السنة", "رقم_الشهر"]).reset_index(drop=True)
-            edited_df.to_excel(DATA_FILE, index=False, engine="openpyxl")
-            st.success("✅ تم حفظ التعديلات على السيرفر وتحديث جميع الرسوم البيانية بنجاح!")
-            st.rerun()
-
-    with btn_col2:
-        excel_buffer = io.BytesIO()
-        with pd.ExcelWriter(excel_buffer, engine="openpyxl") as writer:
-            edited_df.to_excel(writer, index=False, sheet_name="Hospital_Data")
-        st.download_button(
-            label="📥 تحميل نسخة Excel المحدثة",
-            data=excel_buffer.getvalue(),
-            file_name="data_updated.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            use_container_width=True
-        )
+    elif admin_pwd_monthly != "":
+        st.error("❌ كلمة المرور غير صحيحة! لا تملك صلاحية تعديل أو حذف البيانات.")
+    else:
+        st.info("ℹ️ هذا القسم محمي؛ تصفح المؤشرات وطباعة تقارير PDF متاحان للجميع، والتعديل يتطلب كلمة مرور المسؤول.")
