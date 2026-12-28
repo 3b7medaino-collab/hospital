@@ -869,7 +869,7 @@ with tab7:
     st.subheader("🔒 إدارة وتحديث قاعدة بيانات المستشفى (مخصص للمسؤول فقط)")
     admin_pwd_monthly = st.text_input("أدخل كلمة المرور لفتح صلاحيات التعديل والإضافة:", type="password", key="monthly_admin_pwd")
 
-    if admin_pwd_monthly == "Alsalhia2026":  # 👈 يمكنك تغيير كلمة المرور هنا لأي كلمة تريدها
+    if admin_pwd_monthly == "alsalhiamonthly2026":  # 👈 يمكنك تغيير كلمة المرور هنا لأي كلمة تريدها
         st.success("✅ تم التحقق بنجاح! صلاحيات الإضافة والتعديل مفعّلة الآن.")
 
         with st.expander("📅 إنشاء سنة كاملة جديدة (12 شهر) بضغطة زر", expanded=False):
