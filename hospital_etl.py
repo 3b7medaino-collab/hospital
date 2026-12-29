@@ -409,7 +409,8 @@ st.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 
-df_raw, error_msg = load_and_validate_data()
+mtime = os.path.getmtime(DATA_FILE) if os.path.exists(DATA_FILE) else 0
+df_raw, error_msg = load_and_validate_data(mtime)
 
 if error_msg is not None:
     st.error(f"⚠️ {error_msg}")
