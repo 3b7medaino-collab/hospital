@@ -374,12 +374,8 @@ def generate_custom_pdf(df_period_row, period_label, selected_sections):
 
     return bytes(pdf.output())
 
-# 4. دالة التحقق من وجود ملف data.xlsx وقراءته
-@st.cache_data
-def load_and_validate_data():
-    ...
-
-def load_and_validate_data():
+#@st.cache_data
+def load_and_validate_data(file_mtime):
     if not os.path.exists(DATA_FILE):
         return None, "ملف قاعدة البيانات (data.xlsx) غير موجود على السيرفر."
     try:
@@ -395,6 +391,10 @@ def load_and_validate_data():
     df["نصف_السنة"] = np.where(df["رقم_الشهر"] <= 6, "H1", "H2")
     df = df.sort_values(by=["السنة", "رقم_الشهر"]).reset_index(drop=True)
     return df, None
+
+# استدعاء الدالة مع تمرير وقت آخر تعديل للملف ليتم التحديث تلقائياً
+mtime = os.path.getmtime(DATA_FILE) if os.path.exists(DATA_FILE) else 0
+df_raw, error_msg = load_and_validate_data(mtime)
 
 # 5. التحقق من البيانات وعرض أداة الرفع عند الحاجة
 # 5. عرض الترويسة المركزية بشعار وزارة الصحة والسكان في منتصف الشاشة
