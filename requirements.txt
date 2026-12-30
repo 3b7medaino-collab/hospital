@@ -1,7 +1,11 @@
 streamlit
 pandas
-openpyxl
+numpy
 plotly
+openpyxl
 fpdf2
 arabic-reshaper
 python-bidi
+Pillow
+pytz
+streamlit-lottie
