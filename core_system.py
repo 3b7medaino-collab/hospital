@@ -78,37 +78,39 @@ def get_image_base64(path):
         return ""
     with open(path, "rb") as f:
         return base64.b64encode(f.read()).decode()
+
 GOOGLE_SHEET_ID = "1dxuxd5DVsvOoEoG4lcq3dh8-0t5ann2ReF4xoDRd5bE"
 
 def safe_read_excel(file_path, required_cols):
-    """قراءة البيانات مباشرة من Google Sheets أونلاين مع الرجوع للملف المحلي كنسخة احتياطية"""
+    """قراءة مباشرة وفورية من Google Sheets بصيغة XLSX"""
     sheet_tab = "Daily" if "daily" in file_path.lower() else "Monthly"
+    nocache = int(time.time())
     base = "https://" + "docs.google.com" + "/spreadsheets/d/"
-    csv_url = f"{base}{GOOGLE_SHEET_ID}/gviz/tq?tqx=out:csv&sheet={sheet_tab}"
-
+    xlsx_url = f"{base}{GOOGLE_SHEET_ID}/export?format=xlsx&t={nocache}"
 
     try:
-        df = pd.read_csv(csv_url)
+        excel_data = pd.ExcelFile(xlsx_url, engine="openpyxl")
+        if sheet_tab in excel_data.sheet_names:
+            df = excel_data.parse(sheet_tab)
+        else:
+            df = excel_data.parse(0)
+            st.sidebar.info(f"ℹ️ تم السحب من الورقة: {excel_data.sheet_names[0]}")
+
         for col in required_cols:
             if col not in df.columns:
                 df[col] = 0
         return df, None
-    except Exception:
-        # في حال تعذر الاتصال بالإنترنت يقرأ من الملف المحلي كاحتياطي
+
+    except Exception as e:
+        st.sidebar.error(f"⚠️ تعذر الاتصال بـ Google Sheets: {e}")
         if not os.path.exists(file_path):
-            return None, f"تعذر الاتصال بـ Google Sheets والملف المحلي {file_path} غير موجود."
-        for attempt in range(4):
-            try:
-                df = pd.read_excel(file_path, engine="openpyxl")
-                for col in required_cols:
-                    if col not in df.columns:
-                        df[col] = 0
-                return df, None
-            except PermissionError:
-                time.sleep(0.5)
-            except Exception as e:
-                return None, f"خطأ أثناء قراءة {file_path}: {e}"
-        return None, f"⚠️ الملف {file_path} مفتوح حالياً في برنامج آخر."
+            return None, f"الملف المحلي {file_path} غير موجود."
+        df = pd.read_excel(file_path, engine="openpyxl")
+        for col in required_cols:
+            if col not in df.columns:
+                df[col] = 0
+        return df, None
+
 
 def safe_write_excel(df, file_path):
     temp_file = f"{file_path}.tmp.xlsx"
