@@ -81,7 +81,7 @@ def get_image_base64(path):
 
 GOOGLE_SHEET_ID = "1dxuxd5DVsvOoEoG4Icq3dhB-0t5ann2ReF4xoDRd5bE"
 def safe_read_excel(file_path, required_cols):
-    """قراءة مباشرة وفورية من Google Sheets مع التحقق الذكي من الورقة الصحيحة"""
+    """قراءة مباشرة وفورية من Google Sheets مع تنظيف وتحويل الأعمدة الرقمية تلقائياً"""
     is_daily_app = "daily" in file_path.lower()
     sheet_tab = "Daily" if is_daily_app else "Monthly"
     nocache = int(time.time())
@@ -93,7 +93,6 @@ def safe_read_excel(file_path, required_cols):
         if sheet_tab in excel_data.sheet_names:
             df = excel_data.parse(sheet_tab)
         else:
-            # البحث تلقائياً عن الورقة الصحيحة حسب الأعمدة المميزة لكل تطبيق
             target_col = "التاريخ" if is_daily_app else "نصف_السنة"
             df = None
             for s_name in excel_data.sheet_names:
@@ -103,21 +102,23 @@ def safe_read_excel(file_path, required_cols):
                     break
             if df is None:
                 raise ValueError(f"لم يتم العثور على ورقة {sheet_tab} في Google Sheets!")
-
-        for col in required_cols:
-            if col not in df.columns:
-                df[col] = 0
-        return df, None
-
     except Exception as e:
         st.sidebar.error(f"⚠️ تنبيه Google Sheets: {e}")
         if not os.path.exists(file_path):
             return None, f"الملف المحلي {file_path} غير موجود."
         df = pd.read_excel(file_path, engine="openpyxl")
-        for col in required_cols:
-            if col not in df.columns:
-                df[col] = 0
-        return df, None
+
+    # إضافة أي عمود ناقص وتنظيف جميع الأعمدة الرقمية من النصوص أو علامة %
+    text_cols = {"التاريخ", "الشهر", "نصف_السنة"}
+    for col in required_cols:
+        if col not in df.columns:
+            df[col] = 0
+        if col not in text_cols:
+            df[col] = df[col].astype(str).str.replace("%", "", regex=False).str.replace(",", "", regex=False).str.strip()
+            df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
+
+    return df, None
+
 
 def safe_write_excel(df, file_path):
     """حفظ مزدوج وفوري: يكتب في السيرفر + يحدّث Google Sheets في نفس اللحظة"""
