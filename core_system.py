@@ -226,7 +226,6 @@ def init_security_db():
         admin_mail = st.secrets.get("ADMIN_EMAIL", "admin@gmail.com")
     except Exception:
         admin_user, admin_pass, admin_mail = "admin", "Admin@2026", "admin@gmail.com"
-
     cur.execute("SELECT COUNT(*) FROM users WHERE role = 'Admin'")
     if cur.fetchone()[0] == 0:
         cur.execute("""
@@ -236,18 +235,19 @@ def init_security_db():
 
         cur.execute("""
             INSERT OR IGNORE INTO users (username, email, password_hash, full_name, role, can_pdf, can_edit, can_export, is_active)
-            VALUES (?, ?, ?, ?, 'Manager', 1, 0, 0, 1)
-        """, ("manager_pdf", "manager1@gmail.com", hash_password("Manager@2026"), "مدير طباعة التقارير"))
-
-        cur.execute("""
-            INSERT OR IGNORE INTO users (username, email, password_hash, full_name, role, can_pdf, can_edit, can_export, is_active)
-            VALUES (?, ?, ?, ?, 'Manager', 0, 1, 0, 1)
-        """, ("manager_data", "manager2@gmail.com", hash_password("Data@2026"), "مسؤول إدخال وتعديل البيانات"))
+            VALUES (?, ?, ?, ?, 'Manager', 1, 1, 0, 1)
+        """, ("manager", "manager1@gmail.com", hash_password("Manager@2026"), "مدير"))
 
         cur.execute("""
             INSERT OR IGNORE INTO users (username, email, password_hash, full_name, role, can_pdf, can_edit, can_export, is_active)
             VALUES (?, ?, ?, ?, 'Viewer', 0, 0, 0, 1)
-        """, ("viewer", "viewer@gmail.com", hash_password("Viewer@2026"), "مستخدم اطلاع فقط"))
+        """, ("User", "viewer@gmail.com", hash_password("Viewer@2026"), "مستخدم اطلاع فقط"))
+
+    # يجبر النظام على إعادة ضبط وتفعيل كلمة مرور الأدمن عند التشغيل
+    cur.execute("""
+        UPDATE users SET password_hash = ?, is_active = 1, role = 'Admin', can_pdf = 1, can_edit = 1, can_export = 1
+        WHERE username = ?
+    """, (hash_password(admin_pass), admin_user))
 
     conn.commit()
     conn.close()
@@ -487,9 +487,9 @@ def enforce_authentication(app_name: str):
 
         with st.form("secure_login_form"):
             st.subheader(f"🔐 تسجيل الدخول - {app_name}")
-            in_user = st.text_input("اسم المستخدم (Username):", placeholder="Mohamed Abdelhamid")
+            in_user = st.text_input("اسم المستخدم (Username):")
             in_email = st.text_input("البريد الإلكتروني الشخصي (Gmail):", placeholder="example@gmail.com")
-            in_visitor_name = st.text_input("الاسم بالكامل والصفة (مطلوب للمستخدمين العاديين - اختياري للأدمن):")
+            in_visitor_name = st.text_input("الاسم بالكامل والصفة (مطلوب للمستخدمين العاديين - اختياري للأدمن):", placeholder="Mohamed Abdelhamid")
             in_pass = st.text_input("كلمة المرور (Password):", type="password")
             submitted = st.form_submit_button("🔓 دخول إلى لوحة المؤشرات", type="primary", use_container_width=True)
 
