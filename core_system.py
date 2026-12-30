@@ -80,10 +80,10 @@ def get_image_base64(path):
         return base64.b64encode(f.read()).decode()
 
 GOOGLE_SHEET_ID = "1dxuxd5DVsvOoEoG4Icq3dhB-0t5ann2ReF4xoDRd5bE"
-
 def safe_read_excel(file_path, required_cols):
-    """قراءة مباشرة وفورية من Google Sheets بصيغة XLSX"""
-    sheet_tab = "Daily" if "daily" in file_path.lower() else "Monthly"
+    """قراءة مباشرة وفورية من Google Sheets مع التحقق الذكي من الورقة الصحيحة"""
+    is_daily_app = "daily" in file_path.lower()
+    sheet_tab = "Daily" if is_daily_app else "Monthly"
     nocache = int(time.time())
     base = "https://" + "docs.google.com" + "/spreadsheets/d/"
     xlsx_url = f"{base}{GOOGLE_SHEET_ID}/export?format=xlsx&t={nocache}"
@@ -93,8 +93,16 @@ def safe_read_excel(file_path, required_cols):
         if sheet_tab in excel_data.sheet_names:
             df = excel_data.parse(sheet_tab)
         else:
-            df = excel_data.parse(0)
-            st.sidebar.info(f"ℹ️ تم السحب من الورقة: {excel_data.sheet_names[0]}")
+            # البحث تلقائياً عن الورقة الصحيحة حسب الأعمدة المميزة لكل تطبيق
+            target_col = "التاريخ" if is_daily_app else "نصف_السنة"
+            df = None
+            for s_name in excel_data.sheet_names:
+                temp_df = excel_data.parse(s_name)
+                if target_col in temp_df.columns:
+                    df = temp_df
+                    break
+            if df is None:
+                raise ValueError(f"لم يتم العثور على ورقة {sheet_tab} في Google Sheets!")
 
         for col in required_cols:
             if col not in df.columns:
@@ -102,7 +110,7 @@ def safe_read_excel(file_path, required_cols):
         return df, None
 
     except Exception as e:
-        st.sidebar.error(f"⚠️ تعذر الاتصال بـ Google Sheets: {e}")
+        st.sidebar.error(f"⚠️ تنبيه Google Sheets: {e}")
         if not os.path.exists(file_path):
             return None, f"الملف المحلي {file_path} غير موجود."
         df = pd.read_excel(file_path, engine="openpyxl")
@@ -110,10 +118,6 @@ def safe_read_excel(file_path, required_cols):
             if col not in df.columns:
                 df[col] = 0
         return df, None
-
-WEBHOOK_PART_1 = "https://" + "script.google.com" + "/macros/s/"
-WEBHOOK_PART_2 = "AKfycbwpQiKeHPZa_CGgyzQSeJh4snJxtfj5wQH7224OwX7AmmOl-xMaScBoZf02R81ve8p-/exec"
-GOOGLE_WEBHOOK_URL = WEBHOOK_PART_1 + WEBHOOK_PART_2
 
 def safe_write_excel(df, file_path):
     """حفظ مزدوج وفوري: يكتب في السيرفر + يحدّث Google Sheets في نفس اللحظة"""
