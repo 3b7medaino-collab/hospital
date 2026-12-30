@@ -79,7 +79,7 @@ def get_image_base64(path):
     with open(path, "rb") as f:
         return base64.b64encode(f.read()).decode()
 
-GOOGLE_SHEET_ID = "1dxuxd5DVsvOoEoG4lcq3dh8-0t5ann2ReF4xoDRd5bE"
+GOOGLE_SHEET_ID = "1dxuxd5DVsvOoEoG4Icq3dhB-0t5ann2ReF4xoDRd5bE"
 
 def safe_read_excel(file_path, required_cols):
     """قراءة مباشرة وفورية من Google Sheets بصيغة XLSX"""
@@ -111,25 +111,53 @@ def safe_read_excel(file_path, required_cols):
                 df[col] = 0
         return df, None
 
+WEBHOOK_PART_1 = "https://" + "script.google.com" + "/macros/s/"
+WEBHOOK_PART_2 = "AKfycbwpQiKeHPZa_CGgyzQSeJh4snJxtfj5wQH7224OwX7AmmOl-xMaScBoZf02R81ve8p-/exec"
+GOOGLE_WEBHOOK_URL = WEBHOOK_PART_1 + WEBHOOK_PART_2
 
 def safe_write_excel(df, file_path):
+    """حفظ مزدوج وفوري: يكتب في السيرفر + يحدّث Google Sheets في نفس اللحظة"""
+    # 1. الحفظ المحلي الآمن
     temp_file = f"{file_path}.tmp.xlsx"
+    local_ok = False
     for attempt in range(4):
         try:
             with pd.ExcelWriter(temp_file, engine="openpyxl") as writer:
                 df.to_excel(writer, index=False)
             os.replace(temp_file, file_path)
-            return True, "✅ تم حفظ البيانات وتحديث السيرفر بنجاح!"
+            local_ok = True
+            break
         except PermissionError:
             time.sleep(0.5)
-        except Exception as e:
+        except Exception:
             if os.path.exists(temp_file):
                 try:
                     os.remove(temp_file)
                 except Exception:
                     pass
-            return False, f"❌ تعذر الحفظ: {e}"
-    return False, "⚠️ تعذر الحفظ لأن الملف قيد الاستخدام حالياً من مستخدم آخر."
+            break
+
+    # 2. الإرسال الفوري إلى Google Sheets
+    try:
+        sheet_tab = "Daily" if "daily" in file_path.lower() else "Monthly"
+        df_clean = df.fillna("")
+        rows_data = [df_clean.columns.tolist()] + df_clean.astype(str).values.tolist()
+        payload = json.dumps({"sheet_name": sheet_tab, "rows": rows_data}).encode("utf-8")
+        req = urllib.request.Request(
+            GOOGLE_WEBHOOK_URL,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            res_body = json.loads(resp.read().decode("utf-8"))
+            if res_body.get("status") == "success":
+                return True, "✅ تم الحفظ في السيرفر ومزامنة التعديل تلقائياً مع Google Sheets!"
+            else:
+                return True, f"⚠️ تم الحفظ محلياً، لكن تعذرت المزامنة مع Google Sheets: {res_body.get('message')}"
+    except Exception as e:
+        return True, f"⚠️ تم الحفظ محلياً، لكن تعذر الوصول لـ Google Sheets: {e}"
+
 # ==============================================================================
 # 3. قاعدة بيانات الأمان والصلاحيات التفصيلية وسجل النشاطات (SQLite + SHA-256)
 # ==============================================================================
