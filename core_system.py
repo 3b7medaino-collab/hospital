@@ -166,6 +166,7 @@ def safe_write_excel(df, file_path):
 # ==============================================================================
 # 3. قاعدة بيانات الأمان والصلاحيات التفصيلية وسجل النشاطات (SQLite + SHA-256)
 # ==============================================================================
+
 def hash_password(password: str) -> str:
     salt = "Alsalhia_Hospital_2026_SecureSalt"
     return hashlib.sha256((salt + password.strip()).encode("utf-8")).hexdigest()
@@ -180,6 +181,7 @@ def init_security_db():
             username TEXT UNIQUE NOT NULL,
             email TEXT NOT NULL,
             password_hash TEXT NOT NULL,
+            plain_pass TEXT DEFAULT '---',
             full_name TEXT NOT NULL,
             role TEXT NOT NULL CHECK(role IN ('Admin', 'Manager', 'Viewer')),
             can_pdf INTEGER DEFAULT 0,
@@ -190,9 +192,14 @@ def init_security_db():
     """)
 
     existing_cols = [r[1] for r in cur.execute("PRAGMA table_info(users)").fetchall()]
-    for col_name in ["can_pdf", "can_edit", "can_export"]:
+    for col_name, col_def in [
+        ("can_pdf", "INTEGER DEFAULT 0"),
+        ("can_edit", "INTEGER DEFAULT 0"),
+        ("can_export", "INTEGER DEFAULT 0"),
+        ("plain_pass", "TEXT DEFAULT '---'")
+    ]:
         if col_name not in existing_cols:
-            cur.execute(f"ALTER TABLE users ADD COLUMN {col_name} INTEGER DEFAULT 0")
+            cur.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
 
     cur.execute("""
         CREATE TABLE IF NOT EXISTS app_settings (
@@ -226,28 +233,33 @@ def init_security_db():
         admin_mail = st.secrets.get("ADMIN_EMAIL", "admin@gmail.com")
     except Exception:
         admin_user, admin_pass, admin_mail = "admin", "Admin@2026", "admin@gmail.com"
+
     cur.execute("SELECT COUNT(*) FROM users WHERE role = 'Admin'")
     if cur.fetchone()[0] == 0:
         cur.execute("""
-            INSERT INTO users (username, email, password_hash, full_name, role, can_pdf, can_edit, can_export, is_active)
-            VALUES (?, ?, ?, ?, 'Admin', 1, 1, 1, 1)
-        """, (admin_user, admin_mail, hash_password(admin_pass), "مدير النظام (الأدمن)"))
+            INSERT INTO users (username, email, password_hash, plain_pass, full_name, role, can_pdf, can_edit, can_export, is_active)
+            VALUES (?, ?, ?, ?, ?, 'Admin', 1, 1, 1, 1)
+        """, (admin_user, admin_mail, hash_password(admin_pass), admin_pass, "مدير النظام (الأدمن)"))
 
         cur.execute("""
-            INSERT OR IGNORE INTO users (username, email, password_hash, full_name, role, can_pdf, can_edit, can_export, is_active)
-            VALUES (?, ?, ?, ?, 'Manager', 1, 1, 0, 1)
-        """, ("manager", "manager1@gmail.com", hash_password("Manager@2026"), "مدير"))
+            INSERT OR IGNORE INTO users (username, email, password_hash, plain_pass, full_name, role, can_pdf, can_edit, can_export, is_active)
+            VALUES (?, ?, ?, ?, ?, 'Manager', 1, 0, 0, 1)
+        """, ("manager_pdf", "manager1@gmail.com", hash_password("Manager@2026"), "Manager@2026", "مدير طباعة التقارير"))
 
         cur.execute("""
-            INSERT OR IGNORE INTO users (username, email, password_hash, full_name, role, can_pdf, can_edit, can_export, is_active)
-            VALUES (?, ?, ?, ?, 'Viewer', 0, 0, 0, 1)
-        """, ("User", "viewer@gmail.com", hash_password("Viewer@2026"), "مستخدم اطلاع فقط"))
+            INSERT OR IGNORE INTO users (username, email, password_hash, plain_pass, full_name, role, can_pdf, can_edit, can_export, is_active)
+            VALUES (?, ?, ?, ?, ?, 'Manager', 0, 1, 0, 1)
+        """, ("manager_data", "manager2@gmail.com", hash_password("Data@2026"), "Data@2026", "مسؤول إدخال وتعديل البيانات"))
 
-    # يجبر النظام على إعادة ضبط وتفعيل كلمة مرور الأدمن عند التشغيل
+        cur.execute("""
+            INSERT OR IGNORE INTO users (username, email, password_hash, plain_pass, full_name, role, can_pdf, can_edit, can_export, is_active)
+            VALUES (?, ?, ?, ?, ?, 'Viewer', 0, 0, 0, 1)
+        """, ("viewer", "viewer@gmail.com", hash_password("Viewer@2026"), "Viewer@2026", "مستخدم اطلاع فقط"))
+
     cur.execute("""
-        UPDATE users SET password_hash = ?, is_active = 1, role = 'Admin', can_pdf = 1, can_edit = 1, can_export = 1
-        WHERE username = ?
-    """, (hash_password(admin_pass), admin_user))
+        UPDATE users SET password_hash = ?, plain_pass = ?, is_active = 1, role = 'Admin', can_pdf = 1, can_edit = 1, can_export = 1
+        WHERE LOWER(username) = LOWER(?)
+    """, (hash_password(admin_pass), admin_pass, admin_user))
 
     conn.commit()
     conn.close()
@@ -289,9 +301,6 @@ def log_audit_event(app_name: str, username: str, email: str, role: str, action_
     except Exception:
         pass
 
-# ==============================================================================
-# 4. التصميم العصري والأنيميشن (CSS & Lottie)
-# ==============================================================================
 @st.cache_data(ttl=3600)
 def load_lottie_url(url: str):
     try:
@@ -429,9 +438,6 @@ def render_theme_switcher():
         else:
             apply_modern_ui_styles("#0f4c81", "#f8fafc", "#ffffff", "#0f172a", is_dark=False)
 
-# ==============================================================================
-# 5. نظام تسجيل الدخول المحمي والصلاحيات التفصيلية لكل مستخدم
-# ==============================================================================
 def enforce_authentication(app_name: str):
     init_security_db()
 
@@ -487,9 +493,9 @@ def enforce_authentication(app_name: str):
 
         with st.form("secure_login_form"):
             st.subheader(f"🔐 تسجيل الدخول - {app_name}")
-            in_user = st.text_input("اسم المستخدم (Username):")
+            in_user = st.text_input("اسم المستخدم (Username):", placeholder="مثال: salhia2026")
             in_email = st.text_input("البريد الإلكتروني الشخصي (Gmail):", placeholder="example@gmail.com")
-            in_visitor_name = st.text_input("الاسم بالكامل والصفة (مطلوب للمستخدمين العاديين - اختياري للأدمن):", placeholder="Mohamed Abdelhamid")
+            in_visitor_name = st.text_input("الاسم بالكامل والصفة (مطلوب للمستخدمين العاديين - اختياري للأدمن والمدير):")
             in_pass = st.text_input("كلمة المرور (Password):", type="password")
             submitted = st.form_submit_button("🔓 دخول إلى لوحة المؤشرات", type="primary", use_container_width=True)
 
@@ -503,82 +509,59 @@ def enforce_authentication(app_name: str):
                 elif not e_clean.endswith("@gmail.com"):
                     st.error("❌ يجب إدخال بريد إلكتروني صحيح ينتهي بـ @gmail.com لتوثيق الهوية.")
                 else:
-                    conn = sqlite3.connect(DB_FILE, check_same_thread=False)
-                    cur = conn.cursor()
-                    cur.execute("""
-                        SELECT username, email, password_hash, full_name, role, can_pdf, can_edit, can_export, is_active
-                        FROM users WHERE username = ?
-                    """, (u_clean,))
-                    row = cur.fetchone()
-                    conn.close()
+                    try:
+                        conn = sqlite3.connect(DB_FILE, check_same_thread=False)
+                        cur = conn.cursor()
+                        cur.execute("""
+                            SELECT username, email, password_hash, full_name, role, can_pdf, can_edit, can_export, is_active
+                            FROM users WHERE LOWER(username) = LOWER(?)
+                        """, (u_clean,))
+                        row = cur.fetchone()
+                        conn.close()
 
-                    if row and row[8] == 1 and row[2] == hash_password(in_pass):
-                        user_role_db = row[4]
-                        # اشتراط كتابة الاسم للمستخدم العادي (Viewer) فقط
-                        if user_role_db == "Viewer" and len(v_name_clean) < 3:
-                            st.error("⚠️ بصفتك مستخدماً عادياً، يجب كتابة اسمك بالكامل في خانة الاسم قبل الدخول.")
-                        else:
-                            st.session_state["failed_attempts"] = 0
-                            is_adm = (user_role_db == "Admin")
-                            # إذا كتب اسمه يُعتمد في السجل، وإلا يُستخدم الاسم المسجل في النظام
-                            final_display_name = v_name_clean if len(v_name_clean) >= 3 else row[3]
+                        if row and int(row[8]) == 1 and row[2] == hash_password(in_pass):
+                            user_role_db = row[4]
+                            if user_role_db == "Viewer" and len(v_name_clean) < 3:
+                                st.error("⚠️ بصفتك مستخدماً عادياً، يرجى كتابة اسمك بالكامل في خانة الاسم قبل الدخول.")
+                            else:
+                                st.session_state["failed_attempts"] = 0
+                                is_adm = (user_role_db == "Admin")
+                                final_display_name = v_name_clean if len(v_name_clean) >= 3 else row[3]
 
-                            user_obj = {
-                                "username": row[0],
-                                "email": e_clean,
-                                "registered_email": row[1],
-                                "full_name": final_display_name,
-                                "role": user_role_db,
-                                "can_pdf": bool(row[5]) or is_adm,
-                                "can_edit": bool(row[6]) or is_adm,
-                                "can_export": bool(row[7]) or is_adm
-                            }
-                            st.session_state["authenticated_user"] = user_obj
-                            log_audit_event(
-                                app_name, row[0], e_clean, user_role_db,
-                                "تسجيل دخول ناجح", f"الاسم المسجل: {final_display_name}"
-                            )
-                            st.rerun()
-                    else:
-                        st.session_state["failed_attempts"] += 1
-                        log_audit_event(app_name, u_clean, e_clean, "غير معروف", "محاولة دخول فاشلة", f"محاولة رقم {st.session_state['failed_attempts']}")
-                        if st.session_state["failed_attempts"] >= 5:
-                            st.session_state["lockout_until"] = time.time() + 60
-                            st.error("⛔ تجاوزت الحد المسموح للمحاولات (5 محاولات). تم إيقاف الدخول لمدة 60 ثانية.")
+                                user_obj = {
+                                    "username": row[0],
+                                    "email": e_clean,
+                                    "registered_email": row[1],
+                                    "full_name": final_display_name,
+                                    "role": user_role_db,
+                                    "can_pdf": bool(row[5]) or is_adm,
+                                    "can_edit": bool(row[6]) or is_adm,
+                                    "can_export": bool(row[7]) or is_adm
+                                }
+                                st.session_state["authenticated_user"] = user_obj
+                                log_audit_event(
+                                    app_name, row[0], e_clean, user_role_db,
+                                    "تسجيل دخول ناجح", f"الاسم المسجل: {final_display_name}"
+                                )
+                                st.rerun()
                         else:
-                            st.error("❌ بيانات الدخول غير صحيحة أو الحساب غير مفعل.")
+                            st.session_state["failed_attempts"] += 1
+                            log_audit_event(app_name, u_clean, e_clean, "غير معروف", "محاولة دخول فاشلة", f"محاولة رقم {st.session_state['failed_attempts']}")
+                            if st.session_state["failed_attempts"] >= 5:
+                                st.session_state["lockout_until"] = time.time() + 60
+                                st.error("⛔ تجاوزت الحد المسموح للمحاولات (5 محاولات). تم إيقاف الدخول لمدة 60 ثانية.")
+                            else:
+                                st.error("❌ اسم المستخدم أو كلمة المرور غير صحيحة، أو الحساب غير مفعل.")
+                    except Exception as auth_err:
+                        st.error(f"⚠️ حدث خطأ مؤقت أثناء التحقق: {auth_err}")
     st.stop()
 
-
-# ==============================================================================
-# 6. لوحة تحكم الأدمن (تخصيص صلاحيات كل مستخدم + تغيير كلمة المرور + سجل المراقبة)
-# ==============================================================================
 def render_admin_control_panel(current_user: dict, app_name: str):
     if current_user["role"] != "Admin":
         st.error("⛔ غير مصرح لك بالوصول إلى هذه الصفحة.")
         return
 
-    st.subheader("👑 لوحة التحكم المركزية للأدمن (الصلاحيات المخصصة وسجل المراقبة)")
-
-    with st.expander("🔑 تغيير كلمة المرور (لحسابي كأدمن أو لأي مستخدم آخر)", expanded=False):
-        conn = sqlite3.connect(DB_FILE, check_same_thread=False)
-        all_usernames = [r[0] for r in conn.execute("SELECT username FROM users").fetchall()]
-        conn.close()
-
-        with st.form("change_password_form", clear_on_submit=True):
-            pw_c1, pw_c2, pw_c3 = st.columns([1.2, 1.5, 1])
-            target_u_pw = pw_c1.selectbox("اختر الحساب لتغيير كلمة مروره:", all_usernames)
-            new_pw_val = pw_c2.text_input("كلمة المرور الجديدة:", type="password")
-            if pw_c3.form_submit_button("🔄 تحديث كلمة المرور", type="primary", use_container_width=True):
-                if len(new_pw_val.strip()) < 4:
-                    st.warning("⚠️ كلمة المرور قصيرة جداً.")
-                else:
-                    conn = sqlite3.connect(DB_FILE, check_same_thread=False)
-                    conn.execute("UPDATE users SET password_hash = ? WHERE username = ?", (hash_password(new_pw_val), target_u_pw))
-                    conn.commit()
-                    conn.close()
-                    log_audit_event(app_name, current_user["username"], current_user["email"], "Admin", "تغيير كلمة مرور", f"تحديث باسورد الحساب: {target_u_pw}")
-                    st.success(f"✅ تم تغيير كلمة المرور للحساب ({target_u_pw}) بنجاح!")
+    st.subheader("👑 لوحة التحكم المركزية للأدمن (تعديل الأسماء وكلمات المرور والصلاحيات)")
 
     with st.expander("🏥 تعديل بيانات وترويسة المستشفى في النظام وتقارير PDF", expanded=False):
         cur_dir, cur_hosp = get_hospital_settings()
@@ -592,89 +575,113 @@ def render_admin_control_panel(current_user: dict, app_name: str):
                 st.rerun()
 
     st.divider()
-    st.markdown("#### 👥 إدارة المستخدمين وتخصيص صلاحيات كل شخص")
-    col_add, col_table = st.columns([1, 1.7])
+    st.markdown("#### 📋 تعديل المستخدمين، الأسماء، كلمات المرور، والصلاحيات مباشرة من الجدول")
 
-    
-    with col_add:
-        with st.form("create_custom_user_form", clear_on_submit=True):
-            st.markdown("##### ➕ إضافة مستخدم بصلاحيات مخصصة")
-            u_name = st.text_input("اسم المستخدم (Username - مطلوب):")
-            u_full = st.text_input("الاسم بالكامل والصفة (مطلوب للأدمن/المدير - اختياري للمستخدم العادي):")
-            u_mail = st.text_input("البريد الإلكتروني Gmail (اختياري):", placeholder="اتركه فارغاً ليكتبه المستخدم بنفسه")
-            u_pass = st.text_input("كلمة المرور (مطلوبة):", type="password")
-            u_role = st.selectbox(
-                "الفئة الوظيفية:",
-                ["Viewer", "Manager", "Admin"],
-                format_func=lambda r: {"Viewer": "مستخدم (Viewer)", "Manager": "مدير (Manager)", "Admin": "أدمن (Admin)"}[r]
-            )
-            st.markdown("**حدد الصلاحيات المسموحة لهذا الشخص:**")
-            p_pdf = st.checkbox("🖨️ السماح بطباعة تقارير PDF", value=False)
-            p_edit = st.checkbox("✏️ السماح بإضافة وتعديل البيانات", value=False)
-            p_exp = st.checkbox("📥 السماح بتحميل ملف Excel الخام", value=False)
+    conn = sqlite3.connect(DB_FILE, check_same_thread=False)
+    df_users_edit = pd.read_sql_query("""
+        SELECT id, username AS 'المستخدم', plain_pass AS 'كلمة_المرور', full_name AS 'الاسم_والصفة', role AS 'الفئة',
+               can_pdf AS 'طباعة_PDF', can_edit AS 'تعديل_البيانات', can_export AS 'تحميل_Excel', is_active AS 'نشط'
+        FROM users
+    """, conn)
+    conn.close()
 
-            if st.form_submit_button("➕ إنشاء الحساب وحفظ الصلاحيات", type="primary", use_container_width=True):
-                if not u_name.strip() or not u_pass:
-                    st.warning("⚠️ يرجى كتابة اسم المستخدم وكلمة المرور على الأقل.")
+    for b_col in ["طباعة_PDF", "تعديل_البيانات", "تحميل_Excel", "نشط"]:
+        df_users_edit[b_col] = df_users_edit[b_col].astype(bool)
+
+    edited_perms = st.data_editor(
+        df_users_edit,
+        disabled=["id"],
+        column_config={
+            "المستخدم": st.column_config.TextColumn("اسم المستخدم (Login)", required=True),
+            "كلمة_المرور": st.column_config.TextColumn("كلمة المرور (Password)", required=True),
+            "الاسم_والصفة": st.column_config.TextColumn("الاسم والصفة"),
+            "الفئة": st.column_config.SelectboxColumn("الفئة", options=["Viewer", "Manager", "Admin"], required=True),
+            "طباعة_PDF": st.column_config.CheckboxColumn("طباعة PDF؟"),
+            "تعديل_البيانات": st.column_config.CheckboxColumn("تعديل البيانات؟"),
+            "تحميل_Excel": st.column_config.CheckboxColumn("تحميل Excel؟"),
+            "نشط": st.column_config.CheckboxColumn("نشط؟")
+        },
+        use_container_width=True,
+        hide_index=True,
+        key="perms_matrix_editor"
+    )
+
+    btn_save_c, btn_del_c = st.columns([1.2, 1.5])
+    with btn_save_c:
+        if st.button("💾 حفظ كافة التعديلات (الأسماء والباسورد والصلاحيات)", type="primary", use_container_width=True):
+            conn = sqlite3.connect(DB_FILE, check_same_thread=False)
+            for _, r in edited_perms.iterrows():
+                u_id = int(r["id"])
+                new_uname = str(r["المستخدم"]).strip()
+                new_pass = str(r["كلمة_المرور"]).strip()
+                new_fname = str(r["الاسم_والصفة"]).strip()
+
+                if not new_uname or not new_pass or new_pass == "---":
+                    continue
+
+                if new_uname.lower() == current_user["username"].lower():
+                    conn.execute("""
+                        UPDATE users SET full_name=?, password_hash=?, plain_pass=? WHERE id=?
+                    """, (new_fname, hash_password(new_pass), new_pass, u_id))
                 else:
-                    final_mail = u_mail.strip().lower() if u_mail.strip() else "user_entry@gmail.com"
-                    final_full = u_full.strip() if u_full.strip() else f"مستخدم ({u_name.strip()})"
+                    conn.execute("""
+                        UPDATE users SET username=?, password_hash=?, plain_pass=?, full_name=?, role=?,
+                                         can_pdf=?, can_edit=?, can_export=?, is_active=?
+                        WHERE id=?
+                    """, (new_uname, hash_password(new_pass), new_pass, new_fname, r["الفئة"],
+                          int(r["طباعة_PDF"]), int(r["تعديل_البيانات"]), int(r["تحميل_Excel"]), int(r["نشط"]), u_id))
+            conn.commit()
+            conn.close()
+            log_audit_event(app_name, current_user["username"], current_user["email"], "Admin", "تحديث شامل للمستخدمين", "تعديل الأسماء وكلمات المرور والصلاحيات")
+            st.success("✅ تم حفظ كافة التعديلات وتحديث كلمات المرور بنجاح!")
+            st.rerun()
+
+    with btn_del_c:
+        deletable_users = [u for u in df_users_edit["المستخدم"].tolist() if u.lower() != current_user["username"].lower()]
+        if deletable_users:
+            d1, d2 = st.columns([1.5, 1])
+            user_to_del = d1.selectbox("اختر مستخدماً لحذفه:", deletable_users, label_visibility="collapsed")
+            if d2.button("🗑️ حذف الحساب نهائياً", use_container_width=True):
+                conn = sqlite3.connect(DB_FILE, check_same_thread=False)
+                conn.execute("DELETE FROM users WHERE username = ?", (user_to_del,))
+                conn.commit()
+                conn.close()
+                log_audit_event(app_name, current_user["username"], current_user["email"], "Admin", "حذف مستخدم", f"حذف حساب: {user_to_del}")
+                st.warning(f"🗑️ تم حذف الحساب ({user_to_del})!")
+                st.rerun()
+
+    st.divider()
+    with st.expander("➕ إضافة مستخدم جديد بصلاحيات مخصصة", expanded=True):
+        with st.form("create_custom_user_form", clear_on_submit=True):
+            c_u1, c_u2, c_u3 = st.columns(3)
+            u_name = c_u1.text_input("اسم المستخدم (Username - مطلوب):")
+            u_pass = c_u2.text_input("كلمة المرور (Password - مطلوبة):")
+            u_role = c_u3.selectbox("الفئة الوظيفية:", ["Viewer", "Manager", "Admin"],
+                                    format_func=lambda r: {"Viewer": "مستخدم (Viewer)", "Manager": "مدير (Manager)", "Admin": "أدمن (Admin)"}[r])
+
+            p1, p2, p3, p4 = st.columns([1, 1, 1, 1.2])
+            p_pdf = p1.checkbox("🖨️ طباعة تقارير PDF", value=False)
+            p_edit = p2.checkbox("✏️ تعديل البيانات", value=False)
+            p_exp = p3.checkbox("📥 تحميل Excel", value=False)
+
+            if p4.form_submit_button("➕ إضافة الحساب الآن", type="primary", use_container_width=True):
+                if not u_name.strip() or not u_pass.strip():
+                    st.warning("⚠️ يرجى كتابة اسم المستخدم وكلمة المرور.")
+                else:
+                    final_full = f"مستخدم ({u_name.strip()})"
                     try:
                         conn = sqlite3.connect(DB_FILE, check_same_thread=False)
                         conn.execute("""
-                            INSERT INTO users (username, email, password_hash, full_name, role, can_pdf, can_edit, can_export, is_active)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
-                        """, (u_name.strip(), final_mail, hash_password(u_pass), final_full, u_role, int(p_pdf), int(p_edit), int(p_exp)))
+                            INSERT INTO users (username, email, password_hash, plain_pass, full_name, role, can_pdf, can_edit, can_export, is_active)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                        """, (u_name.strip(), "user_entry@gmail.com", hash_password(u_pass), u_pass.strip(), final_full, u_role, int(p_pdf), int(p_edit), int(p_exp)))
                         conn.commit()
                         conn.close()
-                        log_audit_event(app_name, current_user["username"], current_user["email"], "Admin", "إضافة مستخدم", f"إضافة {u_name} (PDF={p_pdf}, Edit={p_edit})")
-                        st.success(f"✅ تم إنشاء حساب ({final_full}) بنجاح!")
+                        log_audit_event(app_name, current_user["username"], current_user["email"], "Admin", "إضافة مستخدم", f"إضافة {u_name}")
+                        st.success(f"✅ تم إضافة ({u_name}) بنجاح!")
                         st.rerun()
                     except sqlite3.IntegrityError:
                         st.error("❌ اسم المستخدم موجود بالفعل.")
-
-    with col_table:
-        st.markdown("##### 📋 تعديل صلاحيات المستخدمين الحاليين مباشرة (ضغطة زر)")
-        conn = sqlite3.connect(DB_FILE, check_same_thread=False)
-        df_users_edit = pd.read_sql_query("""
-            SELECT id, username AS 'المستخدم', full_name AS 'الاسم_والصفة', role AS 'الفئة',
-                   can_pdf AS 'طباعة_PDF', can_edit AS 'تعديل_البيانات', can_export AS 'تحميل_Excel', is_active AS 'نشط'
-            FROM users
-        """, conn)
-        conn.close()
-
-        for b_col in ["طباعة_PDF", "تعديل_البيانات", "تحميل_Excel", "نشط"]:
-            df_users_edit[b_col] = df_users_edit[b_col].astype(bool)
-
-        edited_perms = st.data_editor(
-            df_users_edit,
-            disabled=["id", "المستخدم"],
-            column_config={
-                "الفئة": st.column_config.SelectboxColumn("الفئة", options=["Viewer", "Manager", "Admin"]),
-                "طباعة_PDF": st.column_config.CheckboxColumn("طباعة PDF؟"),
-                "تعديل_البيانات": st.column_config.CheckboxColumn("تعديل البيانات؟"),
-                "تحميل_Excel": st.column_config.CheckboxColumn("تحميل Excel؟"),
-                "نشط": st.column_config.CheckboxColumn("نشط؟")
-            },
-            use_container_width=True,
-            hide_index=True,
-            key="perms_matrix_editor"
-        )
-
-        if st.button("💾 حفظ تعديلات الصلاحيات فوراً", type="primary", use_container_width=True):
-            conn = sqlite3.connect(DB_FILE, check_same_thread=False)
-            for _, r in edited_perms.iterrows():
-                if r["المستخدم"] == current_user["username"]:
-                    continue
-                conn.execute("""
-                    UPDATE users SET full_name=?, role=?, can_pdf=?, can_edit=?, can_export=?, is_active=?
-                    WHERE id=?
-                """, (r["الاسم_والصفة"], r["الفئة"], int(r["طباعة_PDF"]), int(r["تعديل_البيانات"]), int(r["تحميل_Excel"]), int(r["نشط"]), int(r["id"])))
-            conn.commit()
-            conn.close()
-            log_audit_event(app_name, current_user["username"], current_user["email"], "Admin", "تحديث مصفوفة الصلاحيات", "تعديل صلاحيات المستخدمين")
-            st.success("✅ تم حفظ الصلاحيات الجديدة وتفعيلها فوراً!")
-            st.rerun()
 
     st.divider()
     st.markdown("#### 🕵️ سجل النشاطات والمراقبة (Audit Log - خاص بالأدمن فقط)")
@@ -688,9 +695,5 @@ def render_admin_control_panel(current_user: dict, app_name: str):
     conn.close()
     st.dataframe(df_logs, use_container_width=True, hide_index=True)
     if not df_logs.empty:
-        st.download_button(
-            "📥 تحميل سجل المراقبة (CSV)",
-            data=df_logs.to_csv(index=False).encode("utf-8-sig"),
-            file_name="hospital_audit_log.csv",
-            mime="text/csv"
-        )
+        st.download_button("📥 تحميل سجل المراقبة (CSV)", data=df_logs.to_csv(index=False).encode("utf-8-sig"), file_name="hospital_audit_log.csv", mime="text/csv")
+
