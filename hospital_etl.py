@@ -78,6 +78,7 @@ df_raw = df_raw.sort_values(by=["السنة", "رقم_الشهر"]).reset_index(
 with st.sidebar:
     st.header("⚙️ لوحة التحكم والفلاتر")
     if st.button("🔄 تحديث البيانات الفوري", use_container_width=True):
+        st.cache_data.clear()
         st.rerun()
 
     available_years = sorted(df_raw["السنة"].dropna().unique().astype(int).tolist())
@@ -156,6 +157,16 @@ def prepare_combined_pdf_row(df_subset):
     return pd.Series(combined)
 
 df_agg = aggregate_by_period(df_filtered, agg_mode)
+
+if can_pdf:
+    import print_center
+    KEYS = {"الولادات والمواليد": ("ولادة", "مواليد"), "الغسيل الكلوي": ("الغسيل",), "العمليات الجراحية": ("عمليات", "العمليات"),
+            "العيادات الخارجية": ("العيادات_",), "المعمل والأشعة": ("المعمل", "الأشعة", "موجات", "مقطعية"),
+            "العناية المركزة": ("العناية",), "الحضانة (المبتسرين)": ("المبتسرين",), "القسم الداخلي": ("الأسرة_", "الداخلى_", "شغل", "الإقامة")}
+    sections = {t: [c for c in ORIGINAL_MONTHLY_COLS if any(c.startswith(k) or (k in ("شغل", "الإقامة") and k in c) for k in keys)]
+                for t, keys in KEYS.items()}
+    months = df_raw.assign(الفترة=df_raw["الشهر"].astype(str) + " " + df_raw["السنة"].astype(int).astype(str))
+    print_center.render(months, sections, "الفترة", "annual_pc")
 
 # أداة طباعة PDF المخصصة (تظهر فقط لمن لديه صلاحية can_pdf)
 if can_pdf:

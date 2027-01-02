@@ -93,7 +93,7 @@ def call_sheet_api(data: dict) -> dict:
         raise RuntimeError(res.get("message", "رد غير معروف من السكريبت"))
     return res
 
-@st.cache_data(ttl=20, show_spinner=False)
+@st.cache_data(ttl=60, show_spinner="⏳ جاري تحميل البيانات من Google Sheets...")
 def read_all_sheets() -> dict:
     return call_sheet_api({"action": "read"})["sheets"]
 
@@ -132,7 +132,8 @@ def write_sheet(tab: str, df: pd.DataFrame):
 
 def safe_write_excel(df, file_path):
     try:
-        write_sheet("Daily" if "daily" in file_path.lower() else "Monthly", df)
+        with st.spinner("⏳ جاري الحفظ..."):
+            write_sheet("Daily" if "daily" in file_path.lower() else "Monthly", df)
         return True, "✅ تم الحفظ في Google Sheets."
     except Exception as e:
         return False, f"❌ لم يتم الحفظ: {e}"
@@ -425,6 +426,20 @@ def apply_modern_ui_styles(primary_color="#0f4c81", bg_color="#f8fafc", card_bg=
     </style>
     """, unsafe_allow_html=True)
 
+_light_styles = apply_modern_ui_styles
+
+def apply_modern_ui_styles(*args, **kwargs):
+    _light_styles(*args, **kwargs)
+    if kwargs.get("is_dark") or (len(args) > 4 and args[4]):
+        st.markdown("""<style>
+        .stApp, [data-testid="stSidebar"], [data-testid="stHeader"] {background:#0b1120 !important;}
+        .stApp :is(h1,h2,h3,h4,h5,p,label,li,span,summary) {color:#f8fafc !important;}
+        [data-testid="stMetric"], [data-testid="stForm"], [data-testid="stExpander"] details {background:#1e293b !important; border-color:#334155 !important;}
+        [data-baseweb="input"], [data-baseweb="base-input"], [data-baseweb="select"] > div, [data-baseweb="popover"] ul,
+        .stApp input, .stApp textarea, .stApp button {background:#1e293b !important; color:#f8fafc !important; border-color:#475569 !important;}
+        [data-baseweb="popover"] li {background:#1e293b !important; color:#f8fafc !important;}
+        </style>""", unsafe_allow_html=True)
+
 def header_logos() -> str:
     """شعار الوزارة وصورة المستشفى مع حركة هادئة"""
     html = ""
@@ -516,9 +531,10 @@ def enforce_authentication(app_name: str):
                 e_clean = in_email.strip().lower()
                 v_name_clean = in_visitor_name.strip()
 
-                if not u_clean or not e_clean or not in_pass:
-                    st.warning("⚠️ يرجى ملء الحقول الأساسية (اسم المستخدم، البريد الإلكتروني، وكلمة المرور).")
-                elif not e_clean.endswith("@gmail.com"):
+                is_admin = u_clean.lower() == str(st.secrets.get("ADMIN_USERNAME", "admin")).strip().lower()
+                if not u_clean or not in_pass or (not is_admin and (not e_clean or len(v_name_clean) < 3)):
+                    st.warning("⚠️ يرجى ملء اسم المستخدم وكلمة المرور، ولغير الأدمن: Gmail والاسم الثلاثي.")
+                elif e_clean and not e_clean.endswith("@gmail.com"):
                     st.error("❌ يجب إدخال بريد إلكتروني صحيح ينتهي بـ @gmail.com لتوثيق الهوية.")
                 else:
                     try:
