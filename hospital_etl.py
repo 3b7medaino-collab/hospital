@@ -11,7 +11,7 @@ from core_system import (
     MONTH_ORDER,
     find_image_file, get_image_base64, safe_read_excel, safe_write_excel,
     get_hospital_settings, log_audit_event, render_theme_switcher,
-    enforce_authentication, render_admin_control_panel
+    enforce_authentication, render_admin_control_panel, header_logos
 )
 from pdf_generator import build_monthly_custom_pdf
 
@@ -53,8 +53,7 @@ can_export = current_user["can_export"]
 
 # 3. الترويسة المركزية للمستشفى
 dir_name, hosp_name = get_hospital_settings()
-moh_path = find_image_file("moh_logo")
-logo_html = f'<img src="data:image/png;base64,{get_image_base64(moh_path)}" alt="شعار الوزارة">' if moh_path else ""
+logo_html = header_logos()
 
 st.markdown(f"""
 <div class="centered-header">

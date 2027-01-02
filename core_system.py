@@ -80,35 +80,41 @@ def get_image_base64(path):
         return base64.b64encode(f.read()).decode()
 
 GOOGLE_SHEET_ID = "1dxuxd5DVsvOoEoG4Icq3dhB-0t5ann2ReF4xoDRd5bE"
+def call_sheet_api(data: dict) -> dict:
+    url = str(st.secrets.get("SCRIPT_URL", "")).strip()
+    token = str(st.secrets.get("SHEET_TOKEN", "")).strip()
+    if not url or not token:
+        raise RuntimeError("أضف SCRIPT_URL و SHEET_TOKEN في Secrets")
+    req = urllib.request.Request(url, data=json.dumps({**data, "token": token}).encode("utf-8"),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        res = json.loads(resp.read().decode("utf-8"))
+    if res.get("status") != "success":
+        raise RuntimeError(res.get("message", "رد غير معروف من السكريبت"))
+    return res
+
+@st.cache_data(ttl=20, show_spinner=False)
+def read_all_sheets() -> dict:
+    return call_sheet_api({"action": "read"})["sheets"]
+
 def safe_read_excel(file_path, required_cols):
-    """قراءة مباشرة وفورية من Google Sheets مع تنظيف وتحويل الأعمدة الرقمية تلقائياً"""
-    is_daily_app = "daily" in file_path.lower()
-    sheet_tab = "Daily" if is_daily_app else "Monthly"
-    nocache = int(time.time())
-    base = "https://" + "docs.google.com" + "/spreadsheets/d/"
-    xlsx_url = f"{base}{GOOGLE_SHEET_ID}/export?format=xlsx&t={nocache}"
-
+    """القراءة من Google Sheets فقط، حتى لا تُحفظ نسخة محلية قديمة فوق البيانات الجديدة"""
+    is_daily = "daily" in file_path.lower()
+    tab, key_col = ("Daily", "التاريخ") if is_daily else ("Monthly", "نصف_السنة")
     try:
-        excel_data = pd.ExcelFile(xlsx_url, engine="openpyxl")
-        if sheet_tab in excel_data.sheet_names:
-            df = excel_data.parse(sheet_tab)
-        else:
-            target_col = "التاريخ" if is_daily_app else "نصف_السنة"
-            df = None
-            for s_name in excel_data.sheet_names:
-                temp_df = excel_data.parse(s_name)
-                if target_col in temp_df.columns:
-                    df = temp_df
-                    break
-            if df is None:
-                raise ValueError(f"لم يتم العثور على ورقة {sheet_tab} في Google Sheets!")
+        sheets = read_all_sheets()
     except Exception as e:
-        st.sidebar.error(f"⚠️ تنبيه Google Sheets: {e}")
-        if not os.path.exists(file_path):
-            return None, f"الملف المحلي {file_path} غير موجود."
+        return None, f"تعذرت قراءة Google Sheets: {e}"
+    rows = sheets.get(tab) or next((r for r in sheets.values() if r and key_col in r[0]), None)
+    if rows and len(rows) > 1:
+        df = pd.DataFrame(rows[1:], columns=rows[0])
+    elif os.path.exists(file_path):
+        st.warning(f"ورقة {tab} غير موجودة في الشيت، والمعروض من الملف المرفق. اضغط حفظ في إدارة البيانات لإنشائها.")
         df = pd.read_excel(file_path, engine="openpyxl")
+    else:
+        return None, f"ورقة {tab} فارغة أو غير موجودة في الشيت."
+    df = df[df[key_col].astype(str).str.strip() != ""].reset_index(drop=True)
 
-    # إضافة أي عمود ناقص وتنظيف جميع الأعمدة الرقمية من النصوص أو علامة %
     text_cols = {"التاريخ", "الشهر", "نصف_السنة"}
     for col in required_cols:
         if col not in df.columns:
@@ -116,52 +122,20 @@ def safe_read_excel(file_path, required_cols):
         if col not in text_cols:
             df[col] = df[col].astype(str).str.replace("%", "", regex=False).str.replace(",", "", regex=False).str.strip()
             df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
-
     return df, None
 
+def write_sheet(tab: str, df: pd.DataFrame):
+    clean = df.astype(object).where(df.notna(), "")
+    call_sheet_api({"action": "write", "sheet_name": tab,
+                    "rows": [clean.columns.tolist()] + clean.astype(str).values.tolist()})
+    read_all_sheets.clear()
 
 def safe_write_excel(df, file_path):
-    """حفظ مزدوج وفوري: يكتب في السيرفر + يحدّث Google Sheets في نفس اللحظة"""
-    # 1. الحفظ المحلي الآمن
-    temp_file = f"{file_path}.tmp.xlsx"
-    local_ok = False
-    for attempt in range(4):
-        try:
-            with pd.ExcelWriter(temp_file, engine="openpyxl") as writer:
-                df.to_excel(writer, index=False)
-            os.replace(temp_file, file_path)
-            local_ok = True
-            break
-        except PermissionError:
-            time.sleep(0.5)
-        except Exception:
-            if os.path.exists(temp_file):
-                try:
-                    os.remove(temp_file)
-                except Exception:
-                    pass
-            break
-
-    # 2. الإرسال الفوري إلى Google Sheets
     try:
-        sheet_tab = "Daily" if "daily" in file_path.lower() else "Monthly"
-        df_clean = df.fillna("")
-        rows_data = [df_clean.columns.tolist()] + df_clean.astype(str).values.tolist()
-        payload = json.dumps({"sheet_name": sheet_tab, "rows": rows_data}).encode("utf-8")
-        req = urllib.request.Request(
-            GOOGLE_WEBHOOK_URL,
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            method="POST"
-        )
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            res_body = json.loads(resp.read().decode("utf-8"))
-            if res_body.get("status") == "success":
-                return True, "✅ تم الحفظ في السيرفر ومزامنة التعديل تلقائياً مع Google Sheets!"
-            else:
-                return True, f"⚠️ تم الحفظ محلياً، لكن تعذرت المزامنة مع Google Sheets: {res_body.get('message')}"
+        write_sheet("Daily" if "daily" in file_path.lower() else "Monthly", df)
+        return True, "✅ تم الحفظ في Google Sheets."
     except Exception as e:
-        return True, f"⚠️ تم الحفظ محلياً، لكن تعذر الوصول لـ Google Sheets: {e}"
+        return False, f"❌ لم يتم الحفظ: {e}"
 
 # ==============================================================================
 # 3. قاعدة بيانات الأمان والصلاحيات التفصيلية وسجل النشاطات (SQLite + SHA-256)
@@ -170,6 +144,36 @@ def safe_write_excel(df, file_path):
 def hash_password(password: str) -> str:
     salt = "Alsalhia_Hospital_2026_SecureSalt"
     return hashlib.sha256((salt + password.strip()).encode("utf-8")).hexdigest()
+
+USER_COLS = ["username", "email", "password_hash", "full_name", "role", "can_pdf", "can_edit", "can_export", "is_active"]
+
+@st.cache_resource(show_spinner=False)
+def restore_users(tab: str) -> bool:
+    rows = read_all_sheets().get(tab) or []
+    if len(rows) > 1:
+        conn = sqlite3.connect(DB_FILE)
+        with conn:
+            conn.execute("DELETE FROM users")
+            for row in rows[1:]:
+                r = dict(zip(rows[0], row))
+                values = [str(r[c]) for c in USER_COLS[:5]] + [int(float(r[c] or 0)) for c in USER_COLS[5:]]
+                conn.execute(f"INSERT INTO users ({','.join(USER_COLS)}) VALUES ({','.join('?' * len(USER_COLS))})", values)
+        conn.close()
+    return True
+
+def users_tab() -> str:
+    return st.session_state.get("users_tab", "Users_Daily")
+
+def backup_users():
+    try:
+        restore_users(users_tab())  # لا نكتب فوق الشيت قبل قراءته
+        conn = sqlite3.connect(DB_FILE)
+        df = pd.read_sql_query(f"SELECT {','.join(USER_COLS)} FROM users", conn)
+        conn.close()
+        write_sheet(users_tab(), df)
+    except Exception as e:
+        st.error(f"⚠️ لم يتم حفظ المستخدمين في الشيت: {e}")
+        st.stop()
 
 def init_security_db():
     conn = sqlite3.connect(DB_FILE, check_same_thread=False)
@@ -227,39 +231,25 @@ def init_security_db():
     cur.execute("INSERT OR IGNORE INTO app_settings (setting_key, setting_value) VALUES (?, ?)",
                 ("hospital_name", "مستشفى الصالحية الجديدة المركزي"))
 
+    conn.commit()
     try:
-        admin_user = st.secrets.get("ADMIN_USERNAME", "admin")
-        admin_pass = st.secrets.get("ADMIN_PASSWORD", "Admin@2026")
-        admin_mail = st.secrets.get("ADMIN_EMAIL", "admin@gmail.com")
-    except Exception:
-        admin_user, admin_pass, admin_mail = "admin", "Admin@2026", "admin@gmail.com"
+        restore_users(users_tab())
+    except Exception as e:
+        st.sidebar.error(f"⚠️ تعذر تحميل المستخدمين من الشيت: {e}")
 
-    cur.execute("SELECT COUNT(*) FROM users WHERE role = 'Admin'")
-    if cur.fetchone()[0] == 0:
+    admin_user = str(st.secrets.get("ADMIN_USERNAME", "admin")).strip()
+    admin_pass = str(st.secrets.get("ADMIN_PASSWORD", "")).strip()
+    admin_mail = str(st.secrets.get("ADMIN_EMAIL", "admin@gmail.com")).strip()
+    if admin_pass:  # لا توجد كلمة مرور افتراضية في الكود
         cur.execute("""
-            INSERT INTO users (username, email, password_hash, plain_pass, full_name, role, can_pdf, can_edit, can_export, is_active)
-            VALUES (?, ?, ?, ?, ?, 'Admin', 1, 1, 1, 1)
-        """, (admin_user, admin_mail, hash_password(admin_pass), admin_pass, "مدير النظام (الأدمن)"))
-
+            INSERT OR IGNORE INTO users (username, email, password_hash, full_name, role)
+            VALUES (?, ?, ?, ?, 'Admin')
+        """, (admin_user, admin_mail, hash_password(admin_pass), "مدير النظام (الأدمن)"))
         cur.execute("""
-            INSERT OR IGNORE INTO users (username, email, password_hash, plain_pass, full_name, role, can_pdf, can_edit, can_export, is_active)
-            VALUES (?, ?, ?, ?, ?, 'Manager', 1, 0, 0, 1)
-        """, ("manager_pdf", "manager1@gmail.com", hash_password("Manager@2026"), "Manager@2026", "مدير طباعة التقارير"))
-
-        cur.execute("""
-            INSERT OR IGNORE INTO users (username, email, password_hash, plain_pass, full_name, role, can_pdf, can_edit, can_export, is_active)
-            VALUES (?, ?, ?, ?, ?, 'Manager', 0, 1, 0, 1)
-        """, ("manager_data", "manager2@gmail.com", hash_password("Data@2026"), "Data@2026", "مسؤول إدخال وتعديل البيانات"))
-
-        cur.execute("""
-            INSERT OR IGNORE INTO users (username, email, password_hash, plain_pass, full_name, role, can_pdf, can_edit, can_export, is_active)
-            VALUES (?, ?, ?, ?, ?, 'Viewer', 0, 0, 0, 1)
-        """, ("viewer", "viewer@gmail.com", hash_password("Viewer@2026"), "Viewer@2026", "مستخدم اطلاع فقط"))
-
-    cur.execute("""
-        UPDATE users SET password_hash = ?, plain_pass = ?, is_active = 1, role = 'Admin', can_pdf = 1, can_edit = 1, can_export = 1
-        WHERE LOWER(username) = LOWER(?)
-    """, (hash_password(admin_pass), admin_pass, admin_user))
+            UPDATE users SET password_hash = ?, is_active = 1, role = 'Admin', can_pdf = 1, can_edit = 1, can_export = 1
+            WHERE LOWER(username) = LOWER(?)
+        """, (hash_password(admin_pass), admin_user))
+    cur.execute("UPDATE users SET plain_pass = '---'")
 
     conn.commit()
     conn.close()
@@ -374,6 +364,18 @@ def apply_modern_ui_styles(primary_color="#0f4c81", bg_color="#f8fafc", card_bg=
             padding: 6px;
             box-shadow: 0 4px 12px rgba(0,0,0,0.08);
         }}
+        .logos-row {{ display: flex; gap: 22px; align-items: center; justify-content: center; flex-wrap: wrap; }}
+        .centered-header img.logo-moh {{
+            animation: logoIn 1s cubic-bezier(.2,1.4,.4,1) both, logoFloat 4s ease-in-out 1s infinite;
+        }}
+        .centered-header img.logo-hosp {{
+            width: 170px; animation: photoIn 1.1s ease-out .25s both, logoGlow 4s ease-in-out 1.4s infinite;
+        }}
+        @keyframes logoIn {{ from {{ opacity: 0; transform: scale(.4) rotate(-25deg); }} to {{ opacity: 1; transform: none; }} }}
+        @keyframes logoFloat {{ 50% {{ transform: translateY(-7px); }} }}
+        @keyframes photoIn {{ from {{ opacity: 0; transform: translateX(-40px); }} to {{ opacity: 1; transform: none; }} }}
+        @keyframes logoGlow {{ 50% {{ box-shadow: 0 6px 22px rgba(15,76,129,.40); transform: scale(1.03); }} }}
+        @media (prefers-reduced-motion: reduce) {{ .centered-header img {{ animation: none !important; }} }}
         .centered-header h4 {{ margin: 0; color: {primary_color} !important; font-weight: 800; }}
         .centered-header h1 {{ margin: 4px 0 0 0; color: {text_color} !important; font-weight: 800; }}
 
@@ -423,6 +425,16 @@ def apply_modern_ui_styles(primary_color="#0f4c81", bg_color="#f8fafc", card_bg=
     </style>
     """, unsafe_allow_html=True)
 
+def header_logos() -> str:
+    """شعار الوزارة وصورة المستشفى مع حركة هادئة"""
+    html = ""
+    for name, css, alt in (("moh_logo", "logo-moh", "شعار الوزارة"), ("hospital_icon", "logo-hosp", "المستشفى")):
+        path = find_image_file(name)
+        if path:
+            kind = "png" if path.endswith(".png") else "jpeg"
+            html += f'<img class="{css}" src="data:image/{kind};base64,{get_image_base64(path)}" alt="{alt}">'
+    return f'<div class="logos-row">{html}</div>'
+
 def render_theme_switcher():
     with st.expander("🎨 تخصيص المظهر والألوان (نهاري / ليلي / مخصص)", expanded=False):
         c1, c2, c3, c4 = st.columns(4)
@@ -439,6 +451,7 @@ def render_theme_switcher():
             apply_modern_ui_styles("#0f4c81", "#f8fafc", "#ffffff", "#0f172a", is_dark=False)
 
 def enforce_authentication(app_name: str):
+    st.session_state["users_tab"] = "Users_Daily" if "اليومية" in app_name else "Users_Monthly"
     init_security_db()
 
     if "failed_attempts" not in st.session_state:
@@ -461,8 +474,7 @@ def enforce_authentication(app_name: str):
         return user
 
     dir_name, hosp_name = get_hospital_settings()
-    moh_path = find_image_file("moh_logo")
-    logo_html = f'<img src="data:image/png;base64,{get_image_base64(moh_path)}" alt="شعار الوزارة">' if moh_path else ""
+    logo_html = header_logos()
 
     st.markdown(f"""
     <div class="centered-header">
@@ -579,7 +591,7 @@ def render_admin_control_panel(current_user: dict, app_name: str):
 
     conn = sqlite3.connect(DB_FILE, check_same_thread=False)
     df_users_edit = pd.read_sql_query("""
-        SELECT id, username AS 'المستخدم', plain_pass AS 'كلمة_المرور', full_name AS 'الاسم_والصفة', role AS 'الفئة',
+        SELECT id, username AS 'المستخدم', '' AS 'كلمة_المرور', full_name AS 'الاسم_والصفة', role AS 'الفئة',
                can_pdf AS 'طباعة_PDF', can_edit AS 'تعديل_البيانات', can_export AS 'تحميل_Excel', is_active AS 'نشط'
         FROM users
     """, conn)
@@ -593,7 +605,7 @@ def render_admin_control_panel(current_user: dict, app_name: str):
         disabled=["id"],
         column_config={
             "المستخدم": st.column_config.TextColumn("اسم المستخدم (Login)", required=True),
-            "كلمة_المرور": st.column_config.TextColumn("كلمة المرور (Password)", required=True),
+            "كلمة_المرور": st.column_config.TextColumn("كلمة مرور جديدة (اتركها فارغة بدون تغيير)"),
             "الاسم_والصفة": st.column_config.TextColumn("الاسم والصفة"),
             "الفئة": st.column_config.SelectboxColumn("الفئة", options=["Viewer", "Manager", "Admin"], required=True),
             "طباعة_PDF": st.column_config.CheckboxColumn("طباعة PDF؟"),
@@ -616,22 +628,24 @@ def render_admin_control_panel(current_user: dict, app_name: str):
                 new_pass = str(r["كلمة_المرور"]).strip()
                 new_fname = str(r["الاسم_والصفة"]).strip()
 
-                if not new_uname or not new_pass or new_pass == "---":
+                if not new_uname:
                     continue
+                if new_pass in ("None", "nan"):
+                    new_pass = ""
+                if new_pass:
+                    conn.execute("UPDATE users SET password_hash=? WHERE id=?", (hash_password(new_pass), u_id))
 
                 if new_uname.lower() == current_user["username"].lower():
-                    conn.execute("""
-                        UPDATE users SET full_name=?, password_hash=?, plain_pass=? WHERE id=?
-                    """, (new_fname, hash_password(new_pass), new_pass, u_id))
+                    conn.execute("UPDATE users SET full_name=? WHERE id=?", (new_fname, u_id))
                 else:
                     conn.execute("""
-                        UPDATE users SET username=?, password_hash=?, plain_pass=?, full_name=?, role=?,
-                                         can_pdf=?, can_edit=?, can_export=?, is_active=?
+                        UPDATE users SET username=?, full_name=?, role=?, can_pdf=?, can_edit=?, can_export=?, is_active=?
                         WHERE id=?
-                    """, (new_uname, hash_password(new_pass), new_pass, new_fname, r["الفئة"],
-                          int(r["طباعة_PDF"]), int(r["تعديل_البيانات"]), int(r["تحميل_Excel"]), int(r["نشط"]), u_id))
+                    """, (new_uname, new_fname, r["الفئة"], int(r["طباعة_PDF"]), int(r["تعديل_البيانات"]),
+                          int(r["تحميل_Excel"]), int(r["نشط"]), u_id))
             conn.commit()
             conn.close()
+            backup_users()
             log_audit_event(app_name, current_user["username"], current_user["email"], "Admin", "تحديث شامل للمستخدمين", "تعديل الأسماء وكلمات المرور والصلاحيات")
             st.success("✅ تم حفظ كافة التعديلات وتحديث كلمات المرور بنجاح!")
             st.rerun()
@@ -646,6 +660,7 @@ def render_admin_control_panel(current_user: dict, app_name: str):
                 conn.execute("DELETE FROM users WHERE username = ?", (user_to_del,))
                 conn.commit()
                 conn.close()
+                backup_users()
                 log_audit_event(app_name, current_user["username"], current_user["email"], "Admin", "حذف مستخدم", f"حذف حساب: {user_to_del}")
                 st.warning(f"🗑️ تم حذف الحساب ({user_to_del})!")
                 st.rerun()
@@ -674,9 +689,10 @@ def render_admin_control_panel(current_user: dict, app_name: str):
                         conn.execute("""
                             INSERT INTO users (username, email, password_hash, plain_pass, full_name, role, can_pdf, can_edit, can_export, is_active)
                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-                        """, (u_name.strip(), "user_entry@gmail.com", hash_password(u_pass), u_pass.strip(), final_full, u_role, int(p_pdf), int(p_edit), int(p_exp)))
+                        """, (u_name.strip(), "user_entry@gmail.com", hash_password(u_pass), "---", final_full, u_role, int(p_pdf), int(p_edit), int(p_exp)))
                         conn.commit()
                         conn.close()
+                        backup_users()
                         log_audit_event(app_name, current_user["username"], current_user["email"], "Admin", "إضافة مستخدم", f"إضافة {u_name}")
                         st.success(f"✅ تم إضافة ({u_name}) بنجاح!")
                         st.rerun()
