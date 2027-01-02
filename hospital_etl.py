@@ -11,7 +11,7 @@ from core_system import (
     MONTH_ORDER,
     find_image_file, get_image_base64, safe_read_excel, safe_write_excel,
     get_hospital_settings, log_audit_event, render_theme_switcher,
-    enforce_authentication, render_admin_control_panel, header_logos
+    enforce_authentication, render_admin_control_panel, header_logos, render_developer_signature
 )
 from pdf_generator import build_monthly_custom_pdf
 
@@ -158,53 +158,6 @@ def prepare_combined_pdf_row(df_subset):
 
 df_agg = aggregate_by_period(df_filtered, agg_mode)
 
-if can_pdf:
-    import print_center
-    KEYS = {"الولادات والمواليد": ("ولادة", "مواليد"), "الغسيل الكلوي": ("الغسيل",), "العمليات الجراحية": ("عمليات", "العمليات"),
-            "العيادات الخارجية": ("العيادات_",), "المعمل والأشعة": ("المعمل", "الأشعة", "موجات", "مقطعية"),
-            "العناية المركزة": ("العناية",), "الحضانة (المبتسرين)": ("المبتسرين",), "القسم الداخلي": ("الأسرة_", "الداخلى_", "شغل", "الإقامة")}
-    sections = {t: [c for c in ORIGINAL_MONTHLY_COLS if any(c.startswith(k) or (k in ("شغل", "الإقامة") and k in c) for k in keys)]
-                for t, keys in KEYS.items()}
-    months = df_raw.assign(الفترة=df_raw["الشهر"].astype(str) + " " + df_raw["السنة"].astype(int).astype(str))
-    print_center.render(months, sections, "الفترة", "annual_pc")
-
-# أداة طباعة PDF المخصصة (تظهر فقط لمن لديه صلاحية can_pdf)
-if can_pdf:
-    with st.sidebar:
-        st.divider()
-        st.subheader("🖨️ تخصيص وطباعة تقرير PDF")
-        period_options = df_agg["الفترة"].tolist()
-        chosen_periods = st.multiselect(
-            "اختر فترة أو أكثر للدمج والطباعة:",
-            options=period_options,
-            default=[period_options[0]] if period_options else []
-        )
-        all_sections = [
-            "1. الولادات والمواليد", "2. الغسيل الكلوي", "3. العمليات الجراحية",
-            "4. العيادات الخارجية", "5. المعمل والأشعة", "6. العناية المركزة",
-            "7. الحضانة (المبتسرين)", "8. القسم الداخلي"
-        ]
-        chosen_sections = st.multiselect("حدد الأقسام المطلوبة في التقرير:", options=all_sections, default=all_sections)
-
-        if chosen_sections and chosen_periods:
-            if st.button("⚙️ تجهيز ملف PDF للتحميل", use_container_width=True):
-                subset_df = df_agg[df_agg["الفترة"].isin(chosen_periods)]
-                combined_row = prepare_combined_pdf_row(subset_df)
-                period_title = " + ".join(chosen_periods)
-                st.session_state["monthly_pdf_bytes"] = build_monthly_custom_pdf(
-                    combined_row, period_title, chosen_sections, include_rad_2027=False
-                )
-                log_audit_event(APP_NAME, current_user["username"], current_user["email"], user_role, "تجهيز تقرير PDF", f"الفترات: {period_title}")
-
-            if "monthly_pdf_bytes" in st.session_state:
-                st.download_button(
-                    label=f"📥 تحميل التقرير ({len(chosen_periods)} فترة)",
-                    data=st.session_state["monthly_pdf_bytes"],
-                    file_name=f"Hospital_Report_{len(chosen_periods)}_Periods.pdf",
-                    mime="application/pdf",
-                    type="primary",
-                    use_container_width=True
-                )
 # 6. بناء التبويبات حسب الصلاحيات المخصصة
 tab_names = [
     "👶 1. الولادات",
@@ -219,6 +172,8 @@ if can_edit:
 if user_role == "Admin":
     tab_names.append("👑 8. لوحة الأدمن والسجل")
 
+if can_pdf:
+    tab_names = tab_names + ["🖨️ الطباعة"]
 tabs = st.tabs(tab_names)
 t_idx = 0
 
@@ -487,3 +442,55 @@ if can_edit:
 if user_role == "Admin":
     with tabs[t_idx]:
         render_admin_control_panel(current_user, APP_NAME)
+
+if can_pdf:
+    with tabs[tab_names.index("🖨️ الطباعة")]:
+        if True:
+            st.divider()
+            st.subheader("🖨️ تخصيص وطباعة تقرير PDF")
+            period_options = df_agg["الفترة"].tolist()
+            chosen_periods = st.multiselect(
+                "اختر فترة أو أكثر للدمج والطباعة:",
+                options=period_options,
+                default=[period_options[0]] if period_options else []
+            )
+            all_sections = [
+                "1. الولادات والمواليد", "2. الغسيل الكلوي", "3. العمليات الجراحية",
+                "4. العيادات الخارجية", "5. المعمل والأشعة", "6. العناية المركزة",
+                "7. الحضانة (المبتسرين)", "8. القسم الداخلي"
+            ]
+            chosen_sections = st.multiselect("حدد الأقسام المطلوبة في التقرير:", options=all_sections, default=all_sections)
+
+            if chosen_sections and chosen_periods:
+                if st.button("⚙️ تجهيز ملف PDF للتحميل", use_container_width=True):
+                    subset_df = df_agg[df_agg["الفترة"].isin(chosen_periods)]
+                    combined_row = prepare_combined_pdf_row(subset_df)
+                    period_title = " + ".join(chosen_periods)
+                    st.session_state["monthly_pdf_bytes"] = build_monthly_custom_pdf(
+                        combined_row, period_title, chosen_sections, include_rad_2027=False
+                    )
+                    log_audit_event(APP_NAME, current_user["username"], current_user["email"], user_role, "تجهيز تقرير PDF", f"الفترات: {period_title}")
+
+                if "monthly_pdf_bytes" in st.session_state:
+                    st.download_button(
+                        label=f"📥 تحميل التقرير ({len(chosen_periods)} فترة)",
+                        data=st.session_state["monthly_pdf_bytes"],
+                        file_name=f"Hospital_Report_{len(chosen_periods)}_Periods.pdf",
+                        mime="application/pdf",
+                        type="primary",
+                        use_container_width=True
+                    )
+
+        if True:
+            import print_center
+            KEYS = {"الولادات والمواليد": ("ولادة", "مواليد"), "الغسيل الكلوي": ("الغسيل",), "العمليات الجراحية": ("عمليات", "العمليات"),
+                    "العيادات الخارجية": ("العيادات_",), "المعمل والأشعة": ("المعمل", "الأشعة", "موجات", "مقطعية"),
+                    "العناية المركزة": ("العناية",), "الحضانة (المبتسرين)": ("المبتسرين",), "القسم الداخلي": ("الأسرة_", "الداخلى_", "شغل", "الإقامة")}
+            sections = {t: [c for c in ORIGINAL_MONTHLY_COLS if any(c.startswith(k) or (k in ("شغل", "الإقامة") and k in c) for k in keys)]
+                        for t, keys in KEYS.items()}
+            months = df_raw.assign(الفترة=df_raw["الشهر"].astype(str) + " " + df_raw["السنة"].astype(int).astype(str))
+            print_center.render(months, sections, "الفترة", "annual_pc")
+
+
+
+render_developer_signature()

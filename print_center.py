@@ -44,7 +44,7 @@ def build(df, groups, period, signature, new_page):
 
 def render(df, sections, period_col, key):
     """period_col: عمود الفترة (اليوم أو الشهر)"""
-    with st.expander("🖨️ مركز طباعة تقارير PDF الموحد"):
+    with st.expander("🖨️ مركز طباعة تقارير PDF الموحد", expanded=True):
         periods = pick("الفترات / الأيام", df[period_col].drop_duplicates().tolist(), f"{key}_period")
         groups = {}
         for title in pick("الأقسام", list(sections), f"{key}_sec"):

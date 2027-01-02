@@ -430,6 +430,10 @@ _light_styles = apply_modern_ui_styles
 
 def apply_modern_ui_styles(*args, **kwargs):
     _light_styles(*args, **kwargs)
+    st.markdown('<style>[role="tablist"] {flex-wrap:wrap !important;}</style>', unsafe_allow_html=True)
+    if not (kwargs.get("is_dark") or (len(args) > 4 and args[4])):
+        st.markdown("""<style>[data-testid="stDownloadButton"] button {background:#fff !important; border:1px solid #0f4c81 !important;}
+        [data-testid="stDownloadButton"] button * {color:#090d16 !important;}</style>""", unsafe_allow_html=True)
     if kwargs.get("is_dark") or (len(args) > 4 and args[4]):
         st.markdown("""<style>
         .stApp, [data-testid="stSidebar"], [data-testid="stHeader"] {background:#0b1120 !important;}
@@ -439,6 +443,18 @@ def apply_modern_ui_styles(*args, **kwargs):
         .stApp input, .stApp textarea, .stApp button {background:#1e293b !important; color:#f8fafc !important; border-color:#475569 !important;}
         [data-baseweb="popover"] li {background:#1e293b !important; color:#f8fafc !important;}
         </style>""", unsafe_allow_html=True)
+
+def render_developer_signature():
+    sig_html = """
+    <div style="text-align: center; padding: 10px 8px; margin-top: 14px;
+        border-top: 1px solid rgba(148, 163, 184, 0.35); opacity: 0.72;
+        font-family: 'Cairo', sans-serif; user-select: none;">
+        <div style="font-size: 11px; color: #64748b; letter-spacing: 0.5px;">Developed & Architected by</div>
+        <div style="font-size: 13px; font-weight: 800; color: #0f4c81; margin-top: 2px;">Mohamed Abdelhamid</div>
+        <div style="font-size: 12px; font-weight: 700; color: #0284c7; letter-spacing: 1px;">3b7med</div>
+    </div>
+    """
+    st.markdown(sig_html, unsafe_allow_html=True)
 
 def header_logos() -> str:
     """شعار الوزارة وصورة المستشفى مع حركة هادئة"""
@@ -582,6 +598,7 @@ def enforce_authentication(app_name: str):
                                 st.error("❌ اسم المستخدم أو كلمة المرور غير صحيحة، أو الحساب غير مفعل.")
                     except Exception as auth_err:
                         st.error(f"⚠️ حدث خطأ مؤقت أثناء التحقق: {auth_err}")
+    render_developer_signature()
     st.stop()
 
 def render_admin_control_panel(current_user: dict, app_name: str):
